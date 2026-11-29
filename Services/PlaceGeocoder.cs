@@ -6,6 +6,7 @@ using Microsoft.Extensions.Options;
 
 namespace HeimevernetInnlevering1.Services;
 
+/// <summary>Innstillinger for stedsoppslag (kan endres i appsettings.json under «Geocoding»).</summary>
 public sealed class GeocodingOptions
 {
     public bool Enabled { get; set; } = true;
@@ -23,7 +24,11 @@ public interface IPlaceGeocoder
     Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken cancellationToken = default);
 }
 
-// One singleton owns the cache and the zero-queue gate, including across users and endpoints.
+/// <summary>
+/// Finner stedsnavn for et punkt i kartet (og punkt for et stedsnavn) med OpenStreetMap sin tjeneste Nominatim.
+/// Nominatim tillater bare ett oppslag i sekundet, så klassen er felles for hele appen (singleton): den husker svar
+/// i en cache og lar ikke flere oppslag stå i kø. Er tjenesten opptatt eller nede, brukes koordinatene som navn.
+/// </summary>
 public sealed class PlaceGeocoder : IPlaceGeocoder, IDisposable
 {
     private readonly HttpClient _http;
@@ -44,6 +49,7 @@ public sealed class PlaceGeocoder : IPlaceGeocoder, IDisposable
             _baseUri = new Uri(uri.AbsoluteUri.TrimEnd('/') + "/");
     }
 
+    // Gyldig punkt: begge koordinatene finnes og ligger innenfor jorden.
     public static bool ValidPoint(double? latitude, double? longitude) =>
         latitude is double lat && longitude is double lng
         && double.IsFinite(lat) && double.IsFinite(lng)
@@ -52,6 +58,7 @@ public sealed class PlaceGeocoder : IPlaceGeocoder, IDisposable
     public static string CoordinateLabel(double latitude, double longitude) =>
         $"{latitude.ToString("F5", CultureInfo.InvariantCulture)}, {longitude.ToString("F5", CultureInfo.InvariantCulture)}";
 
+    // Et søk må ha 2–120 tegn og ingen kontrolltegn.
     public static bool ValidQuery(string? query) =>
         query is not null && query.Trim().Length is >= 2 and <= 120 && !query.Any(char.IsControl);
 
@@ -101,7 +108,7 @@ public sealed class PlaceGeocoder : IPlaceGeocoder, IDisposable
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(_options.TimeoutSeconds, 1, 5)));
-            // Space request starts by at least one second; no callers queue behind this work.
+            // Minst ett sekund mellom hvert oppslag. Ingen venter i kø: er tjenesten opptatt, gis det opp med en gang.
             if (_hasRequested)
             {
                 var delay = TimeSpan.FromSeconds(1) - Stopwatch.GetElapsedTime(_lastRequest);
@@ -141,7 +148,7 @@ public sealed class PlaceGeocoder : IPlaceGeocoder, IDisposable
 
     private static string? ReverseLabel(JsonElement root, double latitude, double longitude)
     {
-        // Nominatim can return a distant city's nearest object for offshore points.
+        // For punkter ute på havet kan Nominatim svare med en by langt unna. Da brukes koordinatene i stedet.
         if (!TryPoint(root, out var lat, out var lng) || DistanceKm(latitude, longitude, lat, lng) > 1
             || !root.TryGetProperty("address", out var address) || address.ValueKind != JsonValueKind.Object)
             return null;

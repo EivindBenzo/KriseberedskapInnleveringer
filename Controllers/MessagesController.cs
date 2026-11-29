@@ -7,11 +7,20 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HeimevernetInnlevering1.Controllers;
 
+/// <summary>
+/// Meldinger mellom brukere. Tabellen Melding har bare én avsender og én mottaker per rad, så en gruppemelding
+/// lagres som én rad per mottaker. Emnet starter med «Gruppechat: », og deltakerlisten står sist i teksten.
+/// Innboksen setter radene sammen igjen til samtaler.
+/// </summary>
 [Authorize(Roles = AppRoles.Any)]
 public class MessagesController(AppDbContext db) : Controller
 {
     private const string GroupPrefix = "Gruppechat: ";
     private const string ParticipantMarker = "\n\nDeltakere: ";
+
+    // Tilbake dit brukeren kom fra, eller til kontaktlisten. Bare adresser i appen godtas.
+    private IActionResult Tilbake(string? returnUrl) =>
+        LocalRedirect(Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Action("Contacts", "Home")!);
 
     [HttpGet]
     public async Task<IActionResult> Inbox(int? with)
@@ -20,6 +29,7 @@ public class MessagesController(AppDbContext db) : Controller
         if (actorId is null) return Forbid();
         var me = actorId.Value;
 
+        // Meldinger som vises nå, regnes som lest. Hvilke som var uleste, huskes så de kan markeres i listen.
         var unread = await db.Meldinger.Where(m => m.MottakerID == me && m.Lest == null).ToListAsync();
         var unreadIds = unread.Select(m => m.MeldingID).ToHashSet();
         if (unread.Count > 0)
@@ -34,6 +44,7 @@ public class MessagesController(AppDbContext db) : Controller
             .OrderByDescending(m => m.Sendt).Take(1500).ToListAsync();
         entities.Reverse();
 
+        // Navn og rolle til alle brukere, til overskriften på hver samtale.
         var users = await db.Users.AsNoTracking().ToListAsync();
         var byId = users.ToDictionary(user => user.Id);
         var byName = users.GroupBy(user => user.FulltNavn).ToDictionary(g => g.Key, g => g.First().Id);
@@ -43,6 +54,8 @@ public class MessagesController(AppDbContext db) : Controller
         string Initials(string name) => string.Concat(name.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(d => char.ToUpperInvariant(d[0])));
         var myName = byId.TryGetValue(me, out var self) ? self.FulltNavn : "";
 
+        // Sorter meldingene i samtaler: «d|id» er en samtale med én person, «g|tittel|deltakere» er en gruppe.
+        // En gruppemelding finnes én gang per mottaker, så kopiene hoppes over (seen).
         var buckets = new Dictionary<string, List<(Melding M, string Subject, string Body)>>();
         var groupInfo = new Dictionary<string, (string Title, List<string> Names)>();
         var seen = new HashSet<string>();
@@ -72,6 +85,7 @@ public class MessagesController(AppDbContext db) : Controller
             }
         }
 
+        // Lag én samtale (tråd) per gruppe, med siste melding som forhåndsvisning.
         var threads = new List<MessageThread>();
         foreach (var (key, list) in buckets)
         {
@@ -101,6 +115,7 @@ public class MessagesController(AppDbContext db) : Controller
             }
         }
 
+        // «Send melding» fra kontaktlisten åpner en tom samtale hvis man ikke har skrevet til personen før.
         if (with is int partner && partner != me && byId.TryGetValue(partner, out var contact) && !threads.Any(t => t.Key == "d|" + partner))
         {
             var role = roleOf.GetValueOrDefault(partner, "");
@@ -110,8 +125,8 @@ public class MessagesController(AppDbContext db) : Controller
         var ordered = threads.OrderByDescending(t => t.LastAtUtc).ToList();
         if (with is int w) ViewBag.OpenIndex = ordered.FindIndex(t => t.Key == "d|" + w);
         return View(new InboxViewModel { Threads = ordered });
-
     }
+
     [HttpPost]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> Send(int recipientId, string subject, string body, string? returnUrl)
@@ -124,7 +139,7 @@ public class MessagesController(AppDbContext db) : Controller
             string.IsNullOrWhiteSpace(body) || body.Trim().Length > 2000)
         {
             TempData["MessageError"] = "Skriv et emne og en melding på maksimalt 2 000 tegn.";
-            return LocalRedirect(Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Action("Contacts", "Home")!);
+            return Tilbake(returnUrl);
         }
 
         db.Meldinger.Add(new Melding
@@ -136,7 +151,7 @@ public class MessagesController(AppDbContext db) : Controller
         });
         await db.SaveChangesAsync();
         TempData["MessageSuccess"] = "Meldingen er sendt.";
-        return LocalRedirect(Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Action("Contacts", "Home")!);
+        return Tilbake(returnUrl);
     }
 
     [HttpPost]
@@ -145,16 +160,16 @@ public class MessagesController(AppDbContext db) : Controller
     {
         var senderId = ResourcePermissions.BrukerId(User);
         if (senderId is null) return Forbid();
-        var back = Url.IsLocalUrl(returnUrl) ? returnUrl : Url.Action("Contacts", "Home")!;
         var ids = recipientIds.Where(id => id != senderId).Distinct().ToList();
         var members = await db.Users.Where(user => ids.Contains(user.Id)).ToListAsync();
         if (members.Count < 2 || string.IsNullOrWhiteSpace(subject) || subject.Trim().Length > 140 ||
             string.IsNullOrWhiteSpace(body) || body.Trim().Length > 1800)
         {
             TempData["MessageError"] = "Velg minst to personer og skriv et emne og en melding.";
-            return LocalRedirect(back);
+            return Tilbake(returnUrl);
         }
 
+        // Én rad per mottaker, med alle deltakerne nederst i teksten (se forklaringen øverst i klassen).
         var senderName = (await db.Users.AsNoTracking().FirstAsync(user => user.Id == senderId)).FulltNavn;
         var deltakere = string.Join(", ", members.Select(member => member.FulltNavn).Append(senderName).OrderBy(n => n, StringComparer.Ordinal));
         foreach (var member in members)
@@ -163,11 +178,12 @@ public class MessagesController(AppDbContext db) : Controller
             {
                 SendtAvID = senderId.Value,
                 MottakerID = member.Id,
-                Emne = "Gruppechat: " + subject.Trim(),
+                Emne = GroupPrefix + subject.Trim(),
                 Innhold = body.Trim() + ParticipantMarker + deltakere
             });
         }
         await db.SaveChangesAsync();
         TempData["MessageSuccess"] = $"Gruppemeldingen er sendt til {members.Count} personer.";
-        return LocalRedirect(back);
-    }}
+        return Tilbake(returnUrl);
+    }
+}

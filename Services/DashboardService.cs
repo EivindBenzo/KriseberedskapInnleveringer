@@ -26,6 +26,7 @@ public class DashboardService(AppDbContext db)
         var needs = new Dictionary<int, Behov>();
         IReadOnlyList<(string, int)> roleCounts = [];
 
+        // Felles spørringer med alt som trengs for å vise kortene (type, behov, tildelinger osv.).
         IQueryable<Ressurs> Ressurser() => ResourceQueries.WithDetails(db.Ressurser.AsNoTracking());
         IQueryable<Forespørsel> Forespørsler() => db.Forespørsler.AsNoTracking()
             .Include(f => f.Ressurs!).ThenInclude(r => r.Ressurstype)
@@ -35,6 +36,7 @@ public class DashboardService(AppDbContext db)
             .Include(b => b.Behovstype!).ThenInclude(t => t.PassendeRessurstyper)
             .Include(b => b.Hendelse).Include(b => b.Forespørsler).ThenInclude(f => f.Tildeling);
 
+        // Ressursleverandør: egne ressurser og forespørsler om dem.
         if (provider)
         {
             own = await Ressurser().Where(r => r.EierID == actorId)
@@ -42,6 +44,7 @@ public class DashboardService(AppDbContext db)
             incoming = await Forespørsler().Where(f => f.Ressurs!.EierID == actorId)
                 .OrderByDescending(f => f.Sendt).Take(20).ToListAsync();
         }
+        // Dispatch og kriseledelse: forespørsler som venter, pågående tildelinger og alle åpne behov.
         if (dispatch || leader)
         {
             requests = await Forespørsler()
@@ -55,14 +58,15 @@ public class DashboardService(AppDbContext db)
             foreach (var behov in await BehovMedDetaljer().Where(b => b.Status != Statuser.Behov.Løst).ToListAsync())
                 needs[behov.BehovID] = behov;
         }
+        // Dispatch: ressurser som må verifiseres, og ressurser som kan forespørres nå.
         if (dispatch)
         {
             queue = await Ressurser().Where(WorkflowEligibility.TrengerVerifisering(nowUtc))
                 .OrderBy(r => r.Registrert).AsSplitQuery().ToListAsync();
-        }
-        if (dispatch)
             matching = await Ressurser().Where(WorkflowEligibility.EligibleExpression(nowUtc))
                 .OrderBy(r => r.Navn).AsSplitQuery().ToListAsync();
+        }
+        // Kriseledelsen: aktive hendelser og hvor mange brukere det er i hver rolle.
         if (leader)
         {
             incidents = await db.Hendelser.AsNoTracking().Where(h => h.Status == Statuser.Hendelse.Aktiv)
@@ -74,6 +78,7 @@ public class DashboardService(AppDbContext db)
                 .Where(x => x.Role != null && AppRoles.All.Contains(x.Role))
                 .OrderBy(x => AppRoles.All.ToList().IndexOf(x.Role!)).Select(x => (x.Role!, x.Count)).ToList();
         }
+        // Offentlig aktør: egne behov.
         if (publicActor)
             foreach (var behov in await BehovMedDetaljer().Where(b => b.RegistrertAvID == actorId).ToListAsync())
                 needs[behov.BehovID] = behov;

@@ -24,11 +24,13 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
 
     // ---------- Hjelpemetoder ----------
 
+    // Hvem som gjør handlingen. Kaster feil hvis brukeren ikke er logget inn.
     private static int Actor(ClaimsPrincipal actor) =>
         actor.Identity?.IsAuthenticated == true && ResourcePermissions.BrukerId(actor) is int id
             ? id
             : throw new WorkflowException("Du må være innlogget.");
 
+    // Som Actor, men krever i tillegg en bestemt rolle.
     private static int Require(ClaimsPrincipal actor, string role)
     {
         var id = Actor(actor);
@@ -37,6 +39,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
         return id;
     }
 
+    // Bruker begrunnelsen brukeren skrev, eller en standardtekst hvis feltet er tomt.
     private static string Begrunnelse(string? reason, string standard)
     {
         var tekst = string.IsNullOrWhiteSpace(reason) ? standard : reason.Trim();
@@ -54,26 +57,20 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
             await db.SaveChangesAsync();
             await transaction.CommitAsync();
         }
-        catch (DbUpdateConcurrencyException)
+        catch (Exception feil)
         {
+            // Ingenting av endringen skal bli liggende igjen, verken i databasen eller i minnet.
             await transaction.RollbackAsync();
             db.ChangeTracker.Clear();
-            throw new WorkflowException(conflictMessage ?? "En annen bruker har endret opplysningene. Last siden på nytt.");
-        }
-        catch (DbUpdateException)
-        {
-            await transaction.RollbackAsync();
-            db.ChangeTracker.Clear();
-            throw new WorkflowException(conflictMessage ?? "Endringen kunne ikke lagres. Last siden på nytt og prøv igjen.");
-        }
-        catch
-        {
-            await transaction.RollbackAsync();
-            db.ChangeTracker.Clear();
+            if (feil is DbUpdateConcurrencyException)
+                throw new WorkflowException(conflictMessage ?? "En annen bruker har endret opplysningene. Last siden på nytt.");
+            if (feil is DbUpdateException)
+                throw new WorkflowException(conflictMessage ?? "Endringen kunne ikke lagres. Last siden på nytt og prøv igjen.");
             throw;
         }
     }
 
+    // Skriver en rad i Hendelseslogg, slik at alle endringer kan spores i etterkant.
     private void Logg(int utførtAv, string handling, string begrunnelse, int? ressursId = null,
         int? behovId = null, int? forespørselId = null, int? hendelseId = null) => db.Hendelseslogg.Add(new Hendelseslogg
         {
@@ -91,15 +88,20 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
         await db.Behov.Include(b => b.Behovstype!).ThenInclude(type => type.PassendeRessurstyper).Include(b => b.Forespørsler).ThenInclude(f => f.Tildeling)
             .SingleOrDefaultAsync(b => b.BehovID == id) ?? throw new WorkflowException("Behovet finnes ikke.");
 
+    private async Task<Hendelse> HentHendelse(int id) =>
+        await db.Hendelser.SingleOrDefaultAsync(h => h.HendelseID == id) ?? throw new WorkflowException("Hendelsen finnes ikke.");
+
     private static void Aktivt(Behov behov)
     {
         if (!WorkflowTransitions.IsActive(behov.Status))
             throw new WorkflowException("Behovet er avsluttet.");
     }
 
+    // En ressurs er opptatt når den er med i et oppdrag eller noe av den er reservert.
     private static bool Opptatt(Ressurs ressurs) =>
         Statuser.Ressurs.Opptatt.Contains(ressurs.Status) || ressurs.ReservertAntall > 0;
 
+    // Setter status ut fra hvor mye som er ledig: noe ledig, alt reservert eller ingenting igjen.
     private static void OppdaterLagerstatus(Ressurs ressurs)
     {
         if (ressurs.TilgjengeligAntall > 0)
@@ -110,10 +112,17 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
             ressurs.Status = Statuser.Ressurs.Utilgjengelig;
     }
 
-    /// <summary>
-    /// Finner ressurstypen. Finnes den ikke, opprettes den som en ny rad i tabellen Ressurstype,
-    /// slik at ressursleverandører kan registrere ressurser som ikke står i listen.
-    /// </summary>
+    /// <summary>Rydder i et typenavn brukeren har skrevet selv: fjerner doble mellomrom og sjekker lengde og tegn.</summary>
+    private static string RensTypenavn(string navn, string hva)
+    {
+        navn = System.Text.RegularExpressions.Regex.Replace(navn.Trim(), @"\s+", " ");
+        if (navn.Length is < 2 or > 100 || navn.Any(char.IsControl) || !navn.Any(char.IsLetter))
+            throw new WorkflowException($"{hva} må ha 2–100 tegn og inneholde bokstaver.");
+        return navn;
+    }
+
+    private static string StorForbokstav(string navn) => char.ToUpper(navn[0]) + navn[1..];
+
     /// <summary>
     /// Finner behovstypen med dette navnet, eller lager den hvis en offentlig aktør har skrevet inn en ny.
     /// En ny behovstype har ingen passende ressurstyper ennå, så dispatch ser alle ledige ressurser
@@ -121,34 +130,32 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
     /// </summary>
     private async Task<Behovstype> HentEllerOpprettBehovstype(string navn, int aktør)
     {
-        navn = System.Text.RegularExpressions.Regex.Replace(navn.Trim(), @"\s+", " ");
-        if (navn.Length is < 2 or > 100 || navn.Any(char.IsControl) || !navn.Any(char.IsLetter))
-            throw new WorkflowException("Behovstypen må ha 2–100 tegn og inneholde bokstaver.");
+        navn = RensTypenavn(navn, "Behovstypen");
         var eksisterende = await db.Behovstyper.FirstOrDefaultAsync(t => t.Navn == navn);
         if (eksisterende is not null) return eksisterende;
 
-        var ny = new Behovstype { Navn = char.ToUpper(navn[0]) + navn[1..] };
+        var ny = new Behovstype { Navn = StorForbokstav(navn) };
         db.Behovstyper.Add(ny);
         await db.SaveChangesAsync();
         Logg(aktør, "BehovstypeOpprettet", ny.Navn);
         return ny;
     }
 
+    /// <summary>Samme som over, men for ressurstyper som en ressursleverandør skriver inn selv.</summary>
     private async Task<Ressurstype> HentEllerOpprettRessurstype(string navn, int aktør)
     {
-        navn = System.Text.RegularExpressions.Regex.Replace(navn.Trim(), @"\s+", " ");
-        if (navn.Length is < 2 or > 100 || navn.Any(char.IsControl) || !navn.Any(char.IsLetter))
-            throw new WorkflowException("Ressurstypen må ha 2–100 tegn og inneholde bokstaver.");
+        navn = RensTypenavn(navn, "Ressurstypen");
         var eksisterende = await db.Ressurstyper.FirstOrDefaultAsync(t => t.Navn == navn);
         if (eksisterende is not null) return eksisterende;
 
-        var ny = new Ressurstype { Navn = char.ToUpper(navn[0]) + navn[1..] };
+        var ny = new Ressurstype { Navn = StorForbokstav(navn) };
         db.Ressurstyper.Add(ny);
         await db.SaveChangesAsync();
         Logg(aktør, "RessurstypeOpprettet", ny.Navn);
         return ny;
     }
 
+    // Sjekker skjemaet på serveren også, siden nettleseren kan omgås.
     private static void Valider(RessursSkjemaViewModel v)
     {
         if (string.IsNullOrWhiteSpace(v.Navn) || v.Navn.Trim().Length is < 2 or > 150 ||
@@ -161,22 +168,35 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
             throw new WorkflowException("Ugyldige ressursopplysninger.");
     }
 
+    // Seks desimaler holder til kartet (omtrent 10 cm) og passer med DECIMAL(9,6) i databasen.
     private static decimal Koordinat(double verdi) => Math.Round((decimal)verdi, 6);
 
-    private async Task BindAccountContactAsync(RessursSkjemaViewModel values, int actorId)
+    /// <summary>Kontaktperson og telefon hentes alltid fra kontoen, ikke fra skjemaet.</summary>
+    private async Task<(string Navn, string Telefon)> KontaktFraKonto(int brukerId)
     {
-        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(current => current.Id == actorId)
+        var bruker = await db.Users.AsNoTracking().SingleOrDefaultAsync(b => b.Id == brukerId)
             ?? throw new WorkflowException("Kontoen finnes ikke.");
-        values.Kontaktperson = user.FulltNavn;
-        values.Kontakttelefon = user.PhoneNumber ?? string.Empty;
+        return (bruker.FulltNavn, bruker.PhoneNumber ?? string.Empty);
     }
 
-    private async Task BindAccountContactAsync(BehovSkjemaViewModel values, int actorId)
+    private static string? TomTilNull(string? tekst) => string.IsNullOrWhiteSpace(tekst) ? null : tekst.Trim();
+
+    /// <summary>Kopierer feltene fra skjemaet over på ressursen. Brukes både ved registrering og endring.</summary>
+    private static void FyllInn(Ressurs ressurs, RessursSkjemaViewModel values, int ressurstypeId)
     {
-        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(current => current.Id == actorId)
-            ?? throw new WorkflowException("Kontoen finnes ikke.");
-        values.Kontaktperson = user.FulltNavn;
-        values.Kontakttelefon = user.PhoneNumber ?? string.Empty;
+        ressurs.RessurstypeID = ressurstypeId;
+        ressurs.Navn = values.Navn.Trim();
+        ressurs.Beskrivelse = TomTilNull(values.Beskrivelse);
+        ressurs.Antall = values.Antall;
+        ressurs.Enhet = values.Enhet.Trim();
+        ressurs.ErForbruksvare = values.ErForbruksvare;
+        ressurs.TilgjengeligFra = values.TilgjengeligFra!.Value;
+        ressurs.TilgjengeligTil = values.TilgjengeligTil;
+        ressurs.Kontaktperson = values.Kontaktperson.Trim();
+        ressurs.Kontakttelefon = values.Kontakttelefon.Trim();
+        ressurs.Breddegrad = Koordinat(values.Breddegrad!.Value);
+        ressurs.Lengdegrad = Koordinat(values.Lengdegrad!.Value);
+        ressurs.Stedsnavn = values.Stedsnavn;
     }
 
     // ---------- Ressurs ----------
@@ -187,19 +207,11 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
         await Mutate(async () =>
         {
             var eier = Require(actor, AppRoles.Ressursleverandor);
-            await BindAccountContactAsync(values, eier);
+            (values.Kontaktperson, values.Kontakttelefon) = await KontaktFraKonto(eier);
             Valider(values);
             var type = await HentEllerOpprettRessurstype(values.Ressurstype, eier);
-            var ressurs = new Ressurs
-            {
-                RessurstypeID = type.RessurstypeID, EierID = eier, Navn = values.Navn.Trim(),
-                Beskrivelse = string.IsNullOrWhiteSpace(values.Beskrivelse) ? null : values.Beskrivelse.Trim(),
-                Antall = values.Antall, Enhet = values.Enhet.Trim(), ErForbruksvare = values.ErForbruksvare,
-                TilgjengeligFra = values.TilgjengeligFra!.Value, TilgjengeligTil = values.TilgjengeligTil,
-                Kontaktperson = values.Kontaktperson.Trim(), Kontakttelefon = values.Kontakttelefon.Trim(),
-                Breddegrad = Koordinat(values.Breddegrad!.Value), Lengdegrad = Koordinat(values.Lengdegrad!.Value),
-                Stedsnavn = values.Stedsnavn, Status = Statuser.Ressurs.VenterPåVerifisering, Registrert = DateTime.UtcNow
-            };
+            var ressurs = new Ressurs { EierID = eier, Status = Statuser.Ressurs.VenterPåVerifisering, Registrert = DateTime.UtcNow };
+            FyllInn(ressurs, values, type.RessurstypeID);
             db.Ressurser.Add(ressurs);
             await db.SaveChangesAsync();
             id = ressurs.RessursID;
@@ -223,29 +235,15 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
                 throw new WorkflowException("Du kan bare endre egne ressurser.");
             if (Opptatt(ressurs))
                 throw new WorkflowException("Ressursen er forespurt, tildelt eller i bruk. Avslutt forespørselen før du redigerer.");
-            await BindAccountContactAsync(values, aktør);
+            (values.Kontaktperson, values.Kontakttelefon) = await KontaktFraKonto(aktør);
             Valider(values);
             var type = await HentEllerOpprettRessurstype(values.Ressurstype, aktør);
-            var beskrivelse = string.IsNullOrWhiteSpace(values.Beskrivelse) ? null : values.Beskrivelse.Trim();
-            var lat = Koordinat(values.Breddegrad!.Value);
-            var lng = Koordinat(values.Lengdegrad!.Value);
-            materiell = ressurs.Navn != values.Navn.Trim() || ressurs.RessurstypeID != type.RessurstypeID ||
-                        ressurs.Beskrivelse != beskrivelse || ressurs.Antall != values.Antall ||
-                        ressurs.Enhet != values.Enhet.Trim() || ressurs.ErForbruksvare != values.ErForbruksvare ||
-                        ressurs.Breddegrad != lat || ressurs.Lengdegrad != lng;
-            ressurs.Navn = values.Navn.Trim();
-            ressurs.RessurstypeID = type.RessurstypeID;
-            ressurs.Beskrivelse = beskrivelse;
-            ressurs.Antall = values.Antall;
-            ressurs.Enhet = values.Enhet.Trim();
-            ressurs.ErForbruksvare = values.ErForbruksvare;
-            ressurs.TilgjengeligFra = values.TilgjengeligFra!.Value;
-            ressurs.TilgjengeligTil = values.TilgjengeligTil;
-            ressurs.Kontaktperson = values.Kontaktperson.Trim();
-            ressurs.Kontakttelefon = values.Kontakttelefon.Trim();
-            ressurs.Breddegrad = lat;
-            ressurs.Lengdegrad = lng;
-            ressurs.Stedsnavn = values.Stedsnavn;
+            // Endringer i hva ressursen er eller hvor den står, må kontrolleres på nytt. Datoer og kontaktinfo må ikke.
+            var før = (ressurs.Navn, ressurs.RessurstypeID, ressurs.Beskrivelse, ressurs.Antall, ressurs.Enhet,
+                ressurs.ErForbruksvare, ressurs.Breddegrad, ressurs.Lengdegrad);
+            FyllInn(ressurs, values, type.RessurstypeID);
+            materiell = før != (ressurs.Navn, ressurs.RessurstypeID, ressurs.Beskrivelse, ressurs.Antall, ressurs.Enhet,
+                ressurs.ErForbruksvare, ressurs.Breddegrad, ressurs.Lengdegrad);
             if (materiell) ressurs.Status = Statuser.Ressurs.VenterPåVerifisering;
             Logg(aktør, materiell ? "RessursEndret" : "TilgjengelighetEndret", "Eieren oppdaterte ressursopplysningene.", ressursId);
         });
@@ -326,7 +324,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
             var hendelse = new Hendelse
             {
                 OpprettetAvID = aktør, Navn = values.Navn.Trim(), Område = values.Område.Trim(),
-                Beskrivelse = string.IsNullOrWhiteSpace(values.Beskrivelse) ? null : values.Beskrivelse.Trim(),
+                Beskrivelse = TomTilNull(values.Beskrivelse),
                 Starttidspunkt = values.Starttidspunkt.Value.ToUniversalTime(),
                 Status = values.Status == Statuser.Hendelse.Planlagt ? Statuser.Hendelse.Planlagt : Statuser.Hendelse.Aktiv,
                 Prioritet = Statuser.HendelsePrioritet.Alle.Contains(values.Prioritet) ? values.Prioritet : Statuser.HendelsePrioritet.Medium,
@@ -344,8 +342,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
     {
         var aktør = Require(actor, AppRoles.Kriseledelse);
         if (!Statuser.HendelsePrioritet.Alle.Contains(prioritet)) throw new WorkflowException("Ugyldig prioritet.");
-        var hendelse = await db.Hendelser.SingleOrDefaultAsync(h => h.HendelseID == hendelseId)
-            ?? throw new WorkflowException("Hendelsen finnes ikke.");
+        var hendelse = await HentHendelse(hendelseId);
         if (hendelse.Prioritet == prioritet) return;
         hendelse.Prioritet = prioritet;
         Logg(aktør, "HendelsePrioritet", $"{hendelse.Navn}: prioritet satt til {prioritet}", hendelseId: hendelseId);
@@ -355,8 +352,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
     {
         var aktør = Require(actor, AppRoles.Kriseledelse);
         if (!Statuser.Hendelse.Alle.Contains(status)) throw new WorkflowException("Ugyldig status.");
-        var hendelse = await db.Hendelser.SingleOrDefaultAsync(h => h.HendelseID == hendelseId)
-            ?? throw new WorkflowException("Hendelsen finnes ikke.");
+        var hendelse = await HentHendelse(hendelseId);
         if (hendelse.Status == status) return;
         hendelse.Status = status;
         Logg(aktør, "HendelseStatus", $"{hendelse.Navn}: status satt til {Statuser.Hendelse.Etikett(status)}", hendelseId: hendelseId);
@@ -365,8 +361,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
     public Task CloseIncidentAsync(int hendelseId, ClaimsPrincipal actor) => Mutate(async () =>
     {
         var aktør = Require(actor, AppRoles.Kriseledelse);
-        var hendelse = await db.Hendelser.SingleOrDefaultAsync(h => h.HendelseID == hendelseId)
-            ?? throw new WorkflowException("Hendelsen finnes ikke.");
+        var hendelse = await HentHendelse(hendelseId);
         if (hendelse.Status == Statuser.Hendelse.Avsluttet) throw new WorkflowException("Hendelsen er allerede avsluttet.");
         hendelse.Status = Statuser.Hendelse.Avsluttet;
         Logg(aktør, "HendelseAvsluttet", hendelse.Navn);
@@ -380,7 +375,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
         await Mutate(async () =>
         {
             var aktør = Require(actor, AppRoles.OffentligAktor);
-            await BindAccountContactAsync(values, aktør);
+            (values.Kontaktperson, values.Kontakttelefon) = await KontaktFraKonto(aktør);
             if (string.IsNullOrWhiteSpace(values.Beskrivelse) || values.Beskrivelse.Trim().Length is < 10 or > 2000 ||
                 !Statuser.Prioritet.Alle.Contains(values.Prioritet) || values.Antall is < 1 or > 10000 ||
                 string.IsNullOrWhiteSpace(values.Kontaktperson) || values.Kontaktperson.Length > 150 ||

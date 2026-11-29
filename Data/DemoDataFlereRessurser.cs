@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore;
 namespace HeimevernetInnlevering1.Data;
 
 /// <summary>Flere ressurser og behov fra ulike aktører, spredt over Norge og i ulike faser. Kjøres én gang.</summary>
-public static class DemoDataExtras
+public static class DemoDataFlereRessurser
 {
+    // Skrives i hendelsesloggen når dataene er lagt inn, så de ikke legges inn på nytt. Teksten må ikke endres,
+    // ellers legges dataene inn en gang til i databaser som allerede har dem.
     private const string ExtraMarker = "DemodataUtvidelse1";
 
     public static async Task EnsureAsync(AppDbContext db, UserManager<Bruker> users, int dispatchId)

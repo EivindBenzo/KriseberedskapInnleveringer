@@ -58,10 +58,11 @@ public static class DemoDataSeeder
         var provider = await Id(AppRoles.Ressursleverandor);
         var dispatch = await Id(AppRoles.DispatchTeam);
         var leader = await Id(AppRoles.Kriseledelse);
+        // Demodataene legges inn i flere trinn. Hvert trinn sjekker selv om det allerede er gjort.
         await EnsureIncidentExamplesAsync(db, leader);
-        await DemoDataExtras.EnsureAsync(db, users, dispatch);
-        await DemoDataRound22.EnsureAsync(db, users, dispatch, leader);
-        await DemoDataRound28.EnsureAsync(db, users, dispatch);
+        await DemoDataFlereRessurser.EnsureAsync(db, users, dispatch);
+        await DemoDataFlereHendelser.EnsureAsync(db, users, dispatch, leader);
+        await DemoDataTildelinger.EnsureAsync(db, users, dispatch);
         if (await db.Hendelseslogg.AnyAsync(a => a.Handling == Marker))
         {
             await RemoveLegacyUrgentExamplesAsync(db, publicActor);

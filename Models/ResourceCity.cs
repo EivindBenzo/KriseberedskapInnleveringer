@@ -19,7 +19,7 @@ public sealed record ResourceCity(string Name, int Count)
     {
         var label = Regex.Replace(Normalize(location), @"^Nær\s+", "");
         // Reverse geocoding stores "street house-number, locality", or just locality.
-        // Its coordinate-only fallback is not a city.
+        // Står det bare koordinater, er det ingen by å gruppere på.
         if (label.Length == 0 || label.Any(char.IsControl) || label.Contains('<') || label.Contains('>') ||
             Regex.IsMatch(label, @"^[+-]?\d+(?:\.\d+)?,\s*[+-]?\d+(?:\.\d+)?$")) return null;
         var parts = label.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
