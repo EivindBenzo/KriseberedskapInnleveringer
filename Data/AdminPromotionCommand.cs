@@ -19,7 +19,7 @@ public static class AdminPromotionCommand
 
         try
         {
-            // Recovery deliberately skips normal startup, migrations, bootstrap and HTTP hosting.
+            // Hopper bevisst over vanlig oppstart, migrasjoner og nettsiden. Kommandoen gjør bare denne ene jobben.
             var builder = WebApplication.CreateBuilder(Array.Empty<string>());
             builder.Logging.ClearProviders();
             var connection = DatabaseProviderConfiguration.GetRequiredConnectionString(builder.Configuration);
@@ -70,7 +70,7 @@ public static class AdminPromotionCommand
                     EnsureSuccess(await users.AddToRoleAsync(user, role));
             }
 
-            // Role writes and session revocation commit together, including on stamp update failure.
+            // Rolleendringen og utloggingen lagres samlet. Feiler én av dem, lagres ingen av dem.
             EnsureSuccess(await users.UpdateSecurityStampAsync(user));
         }
 

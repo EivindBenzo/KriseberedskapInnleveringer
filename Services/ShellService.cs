@@ -29,7 +29,7 @@ public class ShellModel
 /// </summary>
 public class ShellService(AppDbContext db, UserManager<Bruker> users)
 {
-    public const string Provider = "Profil";
+    public const string Provider = Brukerinnstillinger.Provider;
     public const string VarselToken = "Varsler";
     public const string VaktToken = "Vaktstatus";
     public const string SettToken = "VarselSett";

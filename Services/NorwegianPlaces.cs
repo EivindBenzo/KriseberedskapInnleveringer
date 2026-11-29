@@ -53,6 +53,7 @@ public static partial class NorwegianPlaces
 
     private const double MaxNearbyKm = 30;
     private const double SameTownKm = 6;
+    private const double EarthRadiusKm = 6371;
 
     /// <summary>Stedsnavn for et punkt: byen/tettstedet hvis det er tett på, ellers «Nær …». Null hvis ingenting er i nærheten.</summary>
     public static string? Describe(double latitude, double longitude)
@@ -72,15 +73,20 @@ public static partial class NorwegianPlaces
         !IsCoordinateLabel(stored) ? stored!.Trim()
             : Describe((double)latitude, (double)longitude) ?? stored?.Trim() ?? "";
 
+   // Bruker Haversine-formelen til å beregne avstanden mellom to geografiske punkter i kilometer.
     private static double DistanceKm(double lat1, double lng1, double lat2, double lng2)
     {
-        var dLat = (lat2 - lat1) * Math.PI / 180;
-        var dLng = (lng2 - lng1) * Math.PI / 180;
-        var a = Math.Pow(Math.Sin(dLat / 2), 2)
-            + Math.Cos(lat1 * Math.PI / 180) * Math.Cos(lat2 * Math.PI / 180) * Math.Pow(Math.Sin(dLng / 2), 2);
-        return 6371 * 2 * Math.Asin(Math.Sqrt(Math.Clamp(a, 0, 1)));
+        var deltaLat = (lat2 - lat1) * Math.PI / 180;
+        var deltaLng = (lng2 - lng1) * Math.PI / 180;
+        var a = Math.Pow(Math.Sin(deltaLat / 2), 2)
+            + Math.Cos(lat1 * Math.PI / 180) * Math.Cos(lat2 * Math.PI / 180) * Math.Pow(Math.Sin(deltaLng / 2), 2);
+        return EarthRadiusKm * 2 * Math.Asin(Math.Sqrt(Math.Clamp(a, 0, 1)));
     }
 
+    // Sjekker om teksten består av to tall adskilt med komma.
+    // Tillater negative og positive tall med eller uten desimaler.
     [GeneratedRegex(@"^[+-]?\d+(?:\.\d+)?,\s*[+-]?\d+(?:\.\d+)?$")]
     private static partial Regex CoordinatePattern();
 }
+
+  

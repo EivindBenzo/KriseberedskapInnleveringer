@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 
 namespace HeimevernetInnlevering1.Models;
 
+// Skjemaene for innlogging og registrering. Feilmeldingene står her, så de vises likt i nettleseren og på serveren.
 public class LoginViewModel
 {
     [Required(ErrorMessage = "Oppgi e-postadresse."), EmailAddress(ErrorMessage = "Oppgi en gyldig e-postadresse.")]
@@ -51,13 +52,16 @@ public class RegisterViewModel
     public string ConfirmPassword { get; set; } = string.Empty;
 }
 
+// Én rad i brukerlisten til kriseledelsen.
 public record AdminUserViewModel(int Id, string Navn, string Email, string? Organisasjon, string? Role, bool Active = true, DateTime? LastActive = null,
     string Fornavn = "", string Etternavn = "", string? Telefon = null, bool Deaktivert = false, bool HarData = false);
 
 public record ProfilKontakt(int Id, string Navn, string Rolle, string? Organisasjon, string Epost, string? Telefon);
 
+// Et tall i oversikten på profilsiden, f.eks. «Akutte behov: 3», med lenke til der man kan gjøre noe med det.
 public record OvStat(string Label, int Value, string Ikon, string? Merke = null, string? Url = null);
 
+// Én rad i en liste på profiloversikten: tittel, undertekst, inntil to merkelapper (Chip/Chip2) og en knapp.
 public class OvRad
 {
     public string Tittel { get; init; } = "";
@@ -73,20 +77,21 @@ public class OvRad
     public string Ikon { get; init; } = "";
 }
 
+// Oversikten øverst på profilsiden. Hva som ligger i listene A, B og C, avhenger av rollen (se ProfilService).
 public class OversiktModel
 {
     public List<OvStat> Stats { get; } = [];
     public OvRad? Hoved { get; set; }
     public int HovedBehov { get; set; }
-    public List<OvRad> A { get; } = [];
-    public List<OvRad> B { get; } = [];
-    public List<OvRad> C { get; } = [];
+    public List<OvRad> A { get; } = [];   // kriseledelse: udekkede behov · dispatch: akutte behov · leverandør: ting som venter på deg
+    public List<OvRad> B { get; } = [];   // dispatch: godtatte forespørsler som kan tildeles
+    public List<OvRad> C { get; } = [];   // dispatch: ressurser som venter på verifisering
     public List<OvRad> Hendelser { get; } = [];
     public List<OvRad> Aktivitet { get; } = [];
     public List<OvRad> Leveranser { get; } = [];
     public List<(string Navn, int Totalt, int Tilgjengelig)> Typer { get; } = [];
     public List<(string Tekst, bool Ferdig)> Oppgaver { get; } = [];
-    public int AntA { get; set; }
+    public int AntA { get; set; }   // antall i A, B og C (listene viser bare de første)
     public int AntB { get; set; }
     public int AntC { get; set; }
     public int ResTilgjengelig { get; set; }
@@ -95,6 +100,7 @@ public class OversiktModel
     public int Utnyttelse { get; set; }
 }
 
+// Alt som vises på profilsiden.
 public class ProfileViewModel
 {
     public string Name { get; init; } = string.Empty;

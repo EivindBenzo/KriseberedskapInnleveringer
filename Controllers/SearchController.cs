@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HeimevernetInnlevering1.Controllers;
 
-/// <summary>Role-scoped lookup for operational records without exposing another actor's data.</summary>
+/// <summary>Søk i behov, ressurser og hendelser. Hver rolle får bare treff i det den har lov til å se.</summary>
 [Authorize(Roles = AppRoles.Any)]
 public sealed class SearchController(AppDbContext db) : Controller
 {

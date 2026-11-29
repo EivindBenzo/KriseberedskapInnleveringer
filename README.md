@@ -97,12 +97,14 @@ Nettleser ──► Controllers ──► WorkflowService / DashboardService ─
 | `Migrations` | EF Core-migrasjonen `ErModell` som lager databasen |
 | `Services/WorkflowService.cs` | All forretningslogikk: registrering, verifisering, forespørsel, tildeling og fremdrift. Sjekker rolle og eierskap og logger hver handling. |
 | `Services/DashboardService.cs` | Henter det hver rolle skal se på «Oversikt» |
+| `Services/ProfilService.cs` | Henter det som vises på profilsiden: nøkkeltall, snarveier, kontakter og oversikten for rollen |
+| `Models/KartPanel.cs` | Lager HTML-en til detaljpanelet som åpnes når man trykker på en markør i kartet |
 | `Controllers` | `Home` (forside, kart, ressurser), `Behov` (meld behov), `Hendelse`, `Operations` (forespørsler/tildelinger), `Account`, `Admin` |
 | `Views` | Razor-sider. Kart med Leaflet ligger i `Views/Home/Map.cshtml` og `Views/Behov/Registrer.cshtml`. |
 | `wwwroot/lib/leaflet` | Kartbiblioteket Leaflet 1.9.4, lagret lokalt (ingen ekstern CDN) |
 | `tests` | Integrasjonstester mot MariaDB (`MariaDbIntegrationTests`) og frontend-tester (`Frontend`) |
 
-**Kart:** Nesten alt lages på serveren i C#: hvor kartet starter, hvilke ressurser som vises (filteret), symbolene og popup-teksten (`KartVisning` og `RessursIkon`). Det eneste JavaScript-et er `wwwroot/js/kart.js`, som tegner dette med Leaflet og fyller ut breddegrad/lengdegrad når man klikker i kartet i et skjema. Kartflisene hentes fra OpenStreetMap. Stedsnavn for et punkt finner serveren hos OpenStreetMap Nominatim når skjemaet lagres, med koordinater som reserve. «Finn sted» søker på serveren i `wwwroot/data/norway-localities.json` (GeoNames, CC BY 4.0), og spør bare Nominatim hvis stedet ikke finnes der (`Services/Stedssok.cs`).
+**Kart:** Nesten alt lages på serveren i C#: hvor kartet starter, hvilke ressurser som vises (filteret), symbolene og popup-teksten (`KartVisning`, `KartPanel` og `RessursIkon`). Det eneste JavaScript-et er `wwwroot/js/kart.js`, som tegner dette med Leaflet og fyller ut breddegrad/lengdegrad når man klikker i kartet i et skjema. Kartflisene hentes fra OpenStreetMap. Stedsnavn for et punkt finner serveren hos OpenStreetMap Nominatim når skjemaet lagres, med koordinater som reserve. «Finn sted» søker på serveren i `wwwroot/data/norway-localities.json` (GeoNames, CC BY 4.0), og spør bare Nominatim hvis stedet ikke finnes der (`Services/Stedssok.cs`).
 
 **Uten JavaScript:** Menyen på mobil åpnes med en avkrysningsboks og CSS, feltet for «Annen type …» vises med CSS (`:has`), lys/mørk modus lagres i en informasjonskapsel som C# leser (`TemaController`), og etter en statusendring sender serveren deg tilbake til samme sted på siden med et `#anker` i adressen.
 
