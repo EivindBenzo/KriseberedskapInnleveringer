@@ -58,14 +58,14 @@ public class WorkflowTests
 
         var behovId = await test.Workflow.CreateNeedAsync(Behov(), a.Offentlig);
         var forespørselId = await test.Workflow.CreateRequestAsync(behovId, ressursId, a.Dispatch);
-        Assert.Equal(        ResourceStatus.Requested, await RessursStatus(test, ressursId));
+        Assert.Equal( ResourceStatus.Requested, await RessursStatus(test, ressursId));
                 Assert.Equal(NeedStatus.UnderReview, (await test.Db.Behov.SingleAsync(b => b.BehovID == behovId)).Status);
 
         await test.Workflow.RespondAsync(forespørselId, true, a.Eier, null);
         await test.Workflow.AllocateAsync(forespørselId, a.Dispatch);
         Assert.Equal(ResourceStatus.Assigned, await RessursStatus(test, ressursId));
         var tildeling = await test.Db.Tildelinger.SingleAsync(t => t.ForespørselID == forespørselId);
-        Assert.Equal(        AssignmentProgress.Confirmed, tildeling.Fremdrift);
+        Assert.Equal( AssignmentProgress.Confirmed, tildeling.Fremdrift);
                 Assert.Equal(NeedStatus.Assigned, (await test.Db.Behov.SingleAsync(b => b.BehovID == behovId)).Status);
 
         foreach (var steg in new[] { AssignmentProgress.EnRoute, AssignmentProgress.Arrived, AssignmentProgress.Completed })
@@ -157,7 +157,7 @@ public class WorkflowTests
         await test.Workflow.AllocateAsync(forespørsel, a.Dispatch);
         var tildeling = await test.Db.Tildelinger.SingleAsync();
         await Assert.ThrowsAsync<WorkflowException>(() =>
-            test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID,             AssignmentProgress.Completed, a.Dispatch, null));
+            test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, AssignmentProgress.Completed, a.Dispatch, null));
                     await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, AssignmentProgress.EnRoute, a.Dispatch, null);
                     await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, AssignmentProgress.Arrived, a.Dispatch, null);
                     Assert.Equal(ResourceStatus.InUse, await RessursStatus(test, ressurs));

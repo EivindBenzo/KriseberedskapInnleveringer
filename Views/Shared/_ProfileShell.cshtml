@@ -5,12 +5,8 @@
 @{
     var shell = await Shell.HentAsync(User);
     var tema = TemaController.Gjeldende(Context.Request);
-    var controller = ViewContext.RouteData.Values["controller"]?.ToString();
-    var action = ViewContext.RouteData.Values["action"]?.ToString();
     var driftsrolle = User.IsInRole(AppRoles.DispatchTeam) || User.IsInRole(AppRoles.Kriseledelse);
     var kanForespørsler = driftsrolle || User.IsInRole(AppRoles.Ressursleverandor);
-    string? Aktiv(string c, string a) =>
-        string.Equals(controller, c, StringComparison.OrdinalIgnoreCase) && string.Equals(action, a, StringComparison.OrdinalIgnoreCase) ? "page" : null;
     Microsoft.AspNetCore.Html.IHtmlContent Ikon(string sti) =>
         new Microsoft.AspNetCore.Html.HtmlString($"<svg viewBox=\"0 0 24 24\" width=\"20\" height=\"20\" aria-hidden=\"true\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\">{sti}</svg>");
 }

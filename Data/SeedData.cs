@@ -23,12 +23,12 @@ public static class SeedData
     // Hvilke ressurstyper som kan dekke hvilke behovstyper. Hver behovstype har minst én (1..*).
     public static readonly (int BehovstypeID, int RessurstypeID)[] Koblinger =
     [
-        (1, 1),          // Transport – Kjøretøy
-        (2, 4),          // Strøm – Generator
+        (1, 1), // Transport – Kjøretøy
+        (2, 4), // Strøm – Generator
         (3, 3), (3, 5),  // Søk og overvåking – Drone, Personell
-        (4, 5),          // Mannskap – Personell
-        (5, 2),          // Graving og rydding – Maskin
-        (6, 6)           // Utstyr – Utstyr
+        (4, 5), // Mannskap – Personell
+        (5, 2), // Graving og rydding – Maskin
+        (6, 6) // Utstyr – Utstyr
     ];
 
     public static IReadOnlyList<string> RessurstypeNavn => Ressurstyper.Select(t => t.Navn).ToList();

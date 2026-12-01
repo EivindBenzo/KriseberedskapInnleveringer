@@ -113,7 +113,7 @@ public class ShellService(AppDbContext db, UserManager<Bruker> users)
                 logg = logg.Where(l => l.BehovID != null && db.Behov.Any(b => b.BehovID == l.BehovID && b.RegistrertAvID == id));
             else if (principal.IsInRole(AppRoles.Ressursleverandor))
                 logg = logg.Where(l => l.RessursID != null && db.Ressurser.Any(r => r.RessursID == l.RessursID && r.EierID == id));
-            var endringer = await logg.OrderByDescending(l => l.Tidspunkt)            .Take(MaxAkutteOgStatusVarsler).Select(l => new { l.Handling, l.Begrunnelse, l.Tidspunkt }).ToListAsync();
+            var endringer = await logg.OrderByDescending(l => l.Tidspunkt) .Take(MaxAkutteOgStatusVarsler).Select(l => new { l.Handling, l.Begrunnelse, l.Tidspunkt }).ToListAsync();
                         varsler.AddRange(endringer.Select(l => new VarselElement("status", Forkort(l.Handling.Label()), Forkort(l.Begrunnelse), "Home", "Dashboard", l.Tidspunkt)));
         }
 
