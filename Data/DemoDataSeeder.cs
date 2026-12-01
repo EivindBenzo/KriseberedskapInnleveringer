@@ -59,9 +59,9 @@ public static class DemoDataSeeder
         var dispatch = await Id(AppRoles.DispatchTeam);
         var leader = await Id(AppRoles.Kriseledelse);
         await EnsureIncidentExamplesAsync(db, leader);
-        await DemoDataExtras.EnsureAsync(db, users, dispatch);
-        await DemoDataRound22.EnsureAsync(db, users, dispatch, leader);
-        await DemoDataRound28.EnsureAsync(db, users, dispatch);
+        await DemoDataExtraResources.EnsureAsync(db, users, dispatch);
+        await DemoDataExtraIncidents.EnsureAsync(db, users, dispatch, leader);
+        await DemoDataAssignments.EnsureAsync(db, users, dispatch);
         if (await db.Hendelseslogg.AnyAsync(a => a.Handling == Marker))
         {
             await RemoveLegacyUrgentExamplesAsync(db, publicActor);
