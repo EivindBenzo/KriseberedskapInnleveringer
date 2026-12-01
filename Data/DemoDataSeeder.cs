@@ -132,6 +132,8 @@ public static class DemoDataSeeder
             Sendt = now.AddHours(-1), Svar = RequestResponse.Pending
         };
         db.Forespørsler.Add(venter);
+        // En ventende forespørsel reserverer ressursen, slik som i arbeidsflyten.
+        drone.ReservertAntall = venter.Antall;
         await db.SaveChangesAsync();
 
         void Logg(int actor, AuditAction action, string reason, double hoursAgo, int? resourceId = null,
@@ -173,7 +175,7 @@ public static class DemoDataSeeder
             if (!hasActiveAssignment)
             {
                 generator.ReservertAntall = 0;
-                generator.Status =                 ResourceStatus.Available;
+                generator.Status = ResourceStatus.Available;
             }
         }
 

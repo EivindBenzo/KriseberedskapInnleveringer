@@ -120,6 +120,9 @@ public static class DemoDataExtras
         {
             var resource = resources[res];
             var behov = needs[need];
+            // Kan aldri be om mer enn ressursen har ledig (CK_Ressurs_Reservert).
+            var mengde = Math.Min(antall, resource.TilgjengeligAntall);
+            if (mengde <= 0) continue;
             if (resource.Status != ResourceStatus.Available)
             {
                 resource.Status = ResourceStatus.Available;
@@ -131,15 +134,15 @@ public static class DemoDataExtras
             }
             var request = new Forespørsel
             {
-                BehovID = behov.BehovID, RessursID = resource.RessursID, SendtAvID = dispatchId, Antall = antall,
+                BehovID = behov.BehovID, RessursID = resource.RessursID, SendtAvID = dispatchId, Antall = mengde,
                 Sendt = now.AddHours(-2), Svar = steg is null ? RequestResponse.Pending : RequestResponse.Accepted,
                 Svart = steg is null ? null : now.AddHours(-1.5)
             };
             db.Forespørsler.Add(request);
             await db.SaveChangesAsync();
-            resource.ReservertAntall = antall;
-            resource.Status = steg is null ?             ResourceStatus.Requested : ResourceStatus.Assigned;
-                        behov.Status = steg is null ? NeedStatus.UnderReview : NeedStatus.Assigned;
+            resource.ReservertAntall += mengde;
+            resource.Status = steg is null ? ResourceStatus.Requested : ResourceStatus.Assigned;
+            behov.Status = steg is null ? NeedStatus.UnderReview : NeedStatus.Assigned;
             if (steg is not null)
                 db.Tildelinger.Add(new Tildeling
                 {
