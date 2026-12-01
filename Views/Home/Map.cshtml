@@ -1,0 +1,262 @@
+@model RessursSkjemaViewModel
+@using System.Globalization
+@using System.Text.Json
+@using HeimevernetInnlevering1.Models
+@{
+    ViewData["Title"] = "Kart";
+    var isEditing = ViewBag.EditId != null;
+    var canRegister = User.IsInRole(AppRoles.Ressursleverandor);
+    var registrationOpen = canRegister && (isEditing || !ViewData.ModelState.IsValid || Context.Request.Query["register"] == "true");
+    var resources = (ViewBag.Resources as List<Ressurs>) ?? new();
+    var ressurstyper = (ViewBag.Ressurstyper as List<string>) ?? HeimevernetInnlevering1.Data.SeedData.RessurstypeNavn.ToList();
+    var annenType = Model?.Ressurstype == RessursSkjemaViewModel.AnnenType
+        || (!string.IsNullOrEmpty(Model?.Ressurstype) && !ressurstyper.Contains(Model!.Ressurstype));
+    var kart = (ViewBag.Kart as KartVisning) ?? KartVisning.Standard;
+    var filter = ViewBag.MapFilter as ResourceFilter;
+    var valgtType = filter?.Type ?? "";
+    var focus = ViewBag.Focus as int?;
+    var sted = Context.Request.Query["sted"].ToString();
+    var nå = DateTime.UtcNow;
+    var harPunkt = kart.Plassering?.Selected is not null;
+    var resourceOwner = Model?.Kontaktperson ?? User.Identity?.Name ?? "din innloggede konto";
+}
+
+<link rel="stylesheet" href="~/css/workspace-map.css" asp-append-version="true" />
+<link rel="stylesheet" href="~/css/dashboard-sort.css" asp-append-version="true" />
+<section class="map-workspace map-full" id="mapWorkspace" data-registration-open="@(registrationOpen ? "true" : "false")" aria-label="Ressurskart">
+    <aside class="map-rail" id="mapRail" aria-label="Søk og ressurser">
+        <div class="rail-head">
+            <h1>Ressurskart</h1>
+            <button type="button" class="rail-toggle" id="railToggle" aria-label="Skjul sidepanel" aria-expanded="true">‹</button>
+        </div>
+        @* «Finn sted»: skjemaet sendes til serveren, som finner stedet (Stedssok) og flytter kartet dit. *@
+        <form asp-action="Map" method="get" class="rail-search" role="search">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input type="search" id="sted" name="sted" value="@sted" placeholder="Søk etter sted, f.eks. Kristiansand" maxlength="120" aria-label="Finn sted" />
+            @if (registrationOpen && !isEditing) { <input type="hidden" name="register" value="true" /> }
+            @if (valgtType.Length > 0) { <input type="hidden" name="type" value="@valgtType" /> }
+        </form>
+        @if (kart.Melding is not null) { <p class="rail-note" role="status">@kart.Melding</p> }
+        @if (kart.Stedsforslag.Count > 0)
+        {
+            <div class="rail-suggest"><span>Mente du:</span>
+                @foreach (var forslag in kart.Stedsforslag)
+                {
+                    <a asp-action="Map" asp-route-sted="@forslag.Label" asp-route-type="@(valgtType.Length > 0 ? valgtType : null)" asp-route-register="@(registrationOpen && !isEditing ? "true" : null)">@forslag.Label</a>
+                }
+            </div>
+        }
+        <nav class="rail-chips" aria-label="Filtrer ressurstype">
+            <a asp-action="Map" asp-route-sted="@(sted.Length > 0 ? sted : null)" class="@(valgtType.Length == 0 ? "is-active" : null)">Alle</a>
+            @foreach (var gruppe in RessursIkon.Grupper)
+            {
+                <a asp-action="Map" asp-route-type="@gruppe" asp-route-sted="@(sted.Length > 0 ? sted : null)" class="@(valgtType == gruppe ? "is-active" : null)"><img src="@Url.Content(RessursIkon.Sti(gruppe))" alt="" width="18" height="18" />@gruppe</a>
+            }
+        </nav>
+        @if (canRegister && !registrationOpen)
+        {
+            <a asp-action="Map" asp-route-register="true" class="rail-register">+ Registrer ressurs</a>
+        }
+        @if (isEditing) { <p class="rail-note">Endres navn, type, beskrivelse eller plassering, må ressursen verifiseres på nytt.</p> }
+        @if (TempData["MapSuccess"] is string success) { <p class="rail-note is-success" role="status">@success</p> }
+        <div class="rail-count"><strong>@resources.Count</strong> ressurser @(valgtType.Length > 0 ? "av typen " + valgtType.ToLowerInvariant() : "i kartet")</div>
+        <div class="rail-tools" id="railTools" hidden>
+            <div class="rail-status-chips" id="railStatusChips" role="group" aria-label="Filtrer på status"></div>
+            <select id="railSort" aria-label="Sorter ressurser">
+                <option value="">Standard rekkefølge</option>
+                <option value="name-asc">Navn A–Å</option>
+                <option value="name-desc">Navn Å–A</option>
+                <option value="status">Status (tilgjengelige først)</option>
+                <option value="type">Type A–Å</option>
+                <option value="place">Sted A–Å</option>
+            </select>
+        </div>
+        <ul class="rail-list" id="resourceResults">
+            @foreach (var r in resources)
+            {
+                var status = ResourceOperationalStatus.From(r, nå);
+                var typeNavn = r.Ressurstype?.Navn ?? "Ukjent";
+                <li>
+                    <button type="button" class="rail-card @(status.IsEligible ? "is-ok" : "is-off")" id="ressurs-@r.RessursID" data-res="@r.RessursID" data-name="@r.Navn" data-type="@typeNavn" data-status="@status.Availability">
+                        <img src="@Url.Content(RessursIkon.Sti(typeNavn, status))" alt="" width="38" height="38" />
+                        <span><strong>@r.Navn</strong><small>@typeNavn · @HeimevernetInnlevering1.Services.NorwegianPlaces.Display(r.Stedsnavn, r.Breddegrad, r.Lengdegrad)</small></span>
+                        <em>@status.Availability</em>
+                    </button>
+                </li>
+            }
+            @if (resources.Count == 0) { <li class="rail-empty">Ingen ressurser funnet.</li> }
+        </ul>
+    </aside>
+    <div class="map-stage" id="mapRegion">
+        @if (kart.Plassering is not null)
+        {
+
+            <p class="workspace-map-status" role="status">
+                @(isEditing && harPunkt
+                    ? "Eksisterende plassering er valgt. Trykk Bekreft for å beholde den, eller klikk et nytt sted i kartet."
+                    : "Velg et punkt i kartet og bekreft plasseringen.")
+            </p>
+
+        }
+        <button type="button" class="rail-reopen" id="railReopen" aria-label="Vis sidepanel">☰</button>
+        <div id="map" aria-label="Kart over ressurser"></div>
+        <aside id="mapPanel" class="map-panel" hidden aria-label="Ressursdetaljer">
+            <button type="button" class="mp-close" id="mapPanelClose" aria-label="Lukk panel">×</button>
+            <div id="mapPanelBody"></div>
+        </aside>
+        <aside id="placementConfirmation" class="map-panel pc-panel" role="dialog" aria-label="Bekreft plassering" hidden>
+            <button type="button" class="mp-close" id="pcClose" aria-label="Avbryt">&times;</button>
+            <div class="mp-head">
+                <span class="mp-icon"><svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/></svg></span>
+
+                <div>
+                    <span class="mp-kicker">
+                        @(isEditing ? "Rediger ressurs" : "Ny ressurs")
+                        &middot; <span id="pcType">Ressurs</span>
+                    </span>
+                    <strong class="mp-title" id="pcName">
+                        @(isEditing ? Model?.Navn : "Ny ressurs")
+                    </strong>
+                </div>
+
+            </div>
+            <div class="mp-body">
+                <p class="mp-line"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s7-6.500 7-12a7 7 0 0 0-14 0c0 5.500 7 12 7 12z"/><circle cx="12" cy="9" r="2.500"/></svg><span id="placementLabel">Valgt punkt</span></p>
+                <p class="mp-line"><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="currentColor"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6z"/></svg><span></span></p>
+                <div class="mp-chips"><span class="mp-chip is-info">Venter p&aring; bekreftelse</span></div>
+                <div class="mp-tabs" role="tablist"><button type="button" aria-selected="true">Oversikt</button></div>
+                <dl class="mp-facts">
+                    <div><dt>Breddegrad</dt><dd id="pcLat">&ndash;</dd></div>
+                    <div><dt>Lengdegrad</dt><dd id="pcLng">&ndash;</dd></div>
+                    <div><dt>Type</dt><dd id="pcType2">&ndash;</dd></div>
+                    <div><dt>Tips</dt><dd>Klikk i kartet for &aring; flytte punktet</dd></div>
+                </dl>
+            </div>
+            <div class="pc-actions">
+                <button type="button" id="cancelPlacement" class="pc-btn is-cancel">Avbryt</button>
+                <button type="button" id="confirmPlacement" class="pc-btn is-confirm">Bekreft</button>
+            </div>
+        </aside>
+        <div class="map-key" aria-label="Tegnforklaring">
+            <span><i class="map-key-badge is-ok">✓</i>Kan forespørres</span>
+            <span><i class="map-key-badge is-off">−</i>Ikke tilgjengelig</span>
+            <span><i class="map-key-badge is-urgent">!</i>Akutt behov</span>
+            <span><i class="map-delivery-key">→</i>Tildeling pågår</span>
+            <small>Steder fra <a href="https://www.geonames.org/">GeoNames</a></small>
+        </div>
+    </div>
+</section>
+@if (registrationOpen)
+{
+    <dialog id="resourceRegistration" class="resource-registration-dialog" aria-labelledby="registrationTitle">
+        <form method="dialog" class="dialog-close-bar">
+            <button type="submit" class="dialog-close" aria-label="Lukk registrering">×</button>
+        </form>
+        <section class="registration-panel" aria-labelledby="registrationTitle">
+            <span class="eyebrow">TRINN 1 AV 2</span>
+            <h2 id="registrationTitle">@(isEditing ? "Rediger ressurs" : "Registrer en ressurs")</h2>
+            <p class="registration-intro">Start med ressursen. Deretter velger og bekrefter du plasseringen direkte i kartet.</p>
+
+            @if (isEditing)
+            {
+                <div class="resource-edit-warning" role="note">
+                    <strong>Viktig ved redigering</strong>
+                    <p>
+                        Endringer i ressursens opplysninger, beholdning
+                        eller plassering kan kreve ny verifisering.
+                        Ressursen kan da ikke forespørres før
+                        Dispatch har godkjent den på nytt.
+                    </p>
+                </div>
+            }
+
+            <form id="resourceRegistrationForm" method="post" asp-controller="Home" asp-action="@(isEditing ? "Edit" : "Map")" asp-route-id="@ViewBag.EditId" class="workspace-form">
+                    <div asp-validation-summary="ModelOnly" class="validation-summary"></div>
+                    <fieldset class="registration-section">
+                        <legend>Ressurs og beholdning</legend>
+                        <p class="registration-owner"><strong>Eier:</strong> @resourceOwner <span>@User.Identity?.Name · Ressursen knyttes til denne kontoen og vises under «Mine ressurser».</span></p>
+                        <div class="form-group">
+                            <label for="resourceName">Navn på ressursen <span class="required">*</span></label>
+                            <input type="text" id="resourceName" name="Navn" value="@Model?.Navn" class="form-control" placeholder="f.eks. Drikkevann" minlength="2" maxlength="150" required />
+                            <span asp-validation-for="Navn" class="text-danger"></span>
+                        </div>
+                        <div class="form-group">
+                            <label for="resourceType">Ressurstype <span class="required">*</span></label>
+                            <select id="resourceType" name="Ressurstype" class="form-control" required>
+                                <option value="">Velg type</option>
+                                @foreach (var type in ressurstyper)
+                                {
+                                    <option value="@type" selected="@(!annenType && Model?.Ressurstype == type)">@type</option>
+                                }
+                                <option value="@RessursSkjemaViewModel.AnnenType" selected="@annenType">Annen type …</option>
+                            </select>
+                            <span asp-validation-for="Ressurstype" class="text-danger"></span>
+                        </div>
+                        <div class="resource-type-hint" aria-hidden="true">
+                            <span>🚙 Kjøretøy</span><span>🚧 Maskin</span><span>💧 Forsyning</span><span>🧰 Utstyr</span>
+                        </div>
+                        @* Vises bare når «Annen type …» er valgt. Det styres av CSS (:has i workspace-map.css), ikke JavaScript. *@
+                        <div class="form-group annen-type" id="nyRessurstypeGroup">
+                            <label for="nyRessurstype">Skriv inn ressurstype <span class="required">*</span></label>
+                            <input type="text" id="nyRessurstype" name="NyRessurstype" class="form-control" maxlength="100"
+                                   value="@(annenType ? (Model?.NyRessurstype ?? (Model?.Ressurstype == RessursSkjemaViewModel.AnnenType ? "" : Model?.Ressurstype)) : "")"
+                                   placeholder="f.eks. Snøscooter eller Båt" />
+                            <span class="workspace-muted">Typen legges til i listen, slik at andre også kan velge den.</span>
+                            <span asp-validation-for="NyRessurstype" class="text-danger"></span>
+                        </div>
+                        <div class="form-group">
+                            <label for="beskrivelse">Beskrivelse (valgfritt)</label>
+                            <textarea id="beskrivelse" name="Beskrivelse" class="form-control" maxlength="1000" rows="2" placeholder="f.eks. 5 kW, 8 seter, krever tilhenger">@Model?.Beskrivelse</textarea>
+                            <span asp-validation-for="Beskrivelse" class="text-danger"></span>
+                        </div>
+                        <div class="form-row-compact">
+                            <div class="form-group">
+                                <label for="quantity">Antall <span class="required">*</span></label>
+                                <input type="number" id="quantity" name="Antall" value="@Model?.Antall.ToString("0.##", CultureInfo.InvariantCulture)" class="form-control" min="0.01" max="1000000" step="0.01" required />
+                                <span asp-validation-for="Antall" class="text-danger"></span>
+                            </div>
+                            <div class="form-group">
+                                <label for="unit">Enhet <span class="required">*</span></label>
+                                <input type="text" id="unit" name="Enhet" value="@Model?.Enhet" class="form-control" maxlength="20" required placeholder="stk, L eller kg" />
+                                <span asp-validation-for="Enhet" class="text-danger"></span>
+                            </div>
+                        </div>
+                        <label class="stock-option"><input type="checkbox" name="ErForbruksvare" value="true" checked="@Model?.ErForbruksvare" /> Forbruksvare</label>
+                        <p class="workspace-muted">Forbruksvarer, som vann og sand, trekkes fra beholdningen når oppdraget er fullført. Utstyr og kjøretøy blir tilgjengelige igjen etter ny verifisering.</p>
+                    </fieldset>
+                    <fieldset class="registration-section">
+                        <legend>Tilgjengelighet</legend>
+                        <div class="form-row-compact">
+                            <div class="form-group">
+                                <label for="tilgjengeligFra">Tilgjengelig fra <span class="required">*</span></label>
+                                <input type="date" id="tilgjengeligFra" name="TilgjengeligFra" value="@Model?.TilgjengeligFra?.ToString("yyyy-MM-dd")" class="form-control" required />
+                                <span asp-validation-for="TilgjengeligFra" class="text-danger"></span>
+                            </div>
+                            <div class="form-group">
+                                <label for="tilgjengeligTil">Tilgjengelig til</label>
+                                <input type="date" id="tilgjengeligTil" name="TilgjengeligTil" value="@Model?.TilgjengeligTil?.ToString("yyyy-MM-dd")" class="form-control" />
+                                <span asp-validation-for="TilgjengeligTil" class="text-danger"></span>
+                            </div>
+                        </div>
+                        <input type="hidden" name="Kontaktperson" value="@Model?.Kontaktperson" />
+                        <input type="hidden" name="Kontakttelefon" value="@Model?.Kontakttelefon" />
+                    </fieldset>
+                    <input type="hidden" id="latitude" name="Breddegrad" value="@(harPunkt ? Model!.Breddegrad!.Value.ToString(CultureInfo.InvariantCulture) : "")" />
+                    <input type="hidden" id="longitude" name="Lengdegrad" value="@(harPunkt ? Model!.Lengdegrad!.Value.ToString(CultureInfo.InvariantCulture) : "")" />
+                    <span asp-validation-for="Breddegrad" class="text-danger"></span>
+                    <div class="registration-actions">
+                        <button type="button" id="choosePlacement" class="btn-submit">Velg plassering på kartet →</button>
+                        <a asp-action="Map" class="btn-secondary">Avbryt</a>
+                    </div>
+                </form>
+            </section>
+        </dialog>
+}
+
+<link rel="stylesheet" href="~/lib/leaflet/leaflet.css" />
+<link rel="stylesheet" href="~/lib/leaflet.markercluster/MarkerCluster.css" />
+<script src="~/lib/leaflet/leaflet.js"></script>
+<script src="~/lib/leaflet.markercluster/leaflet.markercluster.js"></script>
+<script type="application/json" id="kartdata">@Html.Raw(JsonSerializer.Serialize(kart, new JsonSerializerOptions(JsonSerializerDefaults.Web)))</script>
+<script src="~/js/kart.js" asp-append-version="true"></script>
+<script src="~/js/rail-filter.js" asp-append-version="true"></script>

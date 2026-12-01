@@ -1,0 +1,25 @@
+@model HeimevernetInnlevering1.Models.Hendelse
+@using HeimevernetInnlevering1.Models
+<details class="hx-ctrl">
+    <summary>Kriseledelse</summary>
+    <div class="hx-ctrl-body">
+        <form asp-action="Prioritet" asp-route-id="@Model.HendelseID" method="post">
+            <label>Prioritet
+                <select name="prioritet" onchange="this.form.submit()">
+                    <option value="@IncidentPriority.Low" selected="@(Model.Prioritet == IncidentPriority.Low)">Lav prioritet</option>
+                    <option value="@IncidentPriority.Medium" selected="@(Model.Prioritet == IncidentPriority.Medium)">Medium prioritet</option>
+                    <option value="@IncidentPriority.High" selected="@(Model.Prioritet == IncidentPriority.High)">Høy prioritet</option>
+                </select>
+            </label>
+        </form>
+        <form asp-action="Status" asp-route-id="@Model.HendelseID" method="post">
+            <label>Status
+                <select name="status" onchange="this.form.submit()">
+                    <option value="@IncidentStatus.Planned" selected="@(Model.Status == IncidentStatus.Planned)">Planlagt</option>
+                    <option value="@IncidentStatus.Active" selected="@(Model.Status == IncidentStatus.Active)">Pågår</option>
+                    <option value="@IncidentStatus.Ended" selected="@(Model.Status == IncidentStatus.Ended)">Avsluttet</option>
+                </select>
+            </label>
+        </form>
+    </div>
+</details>

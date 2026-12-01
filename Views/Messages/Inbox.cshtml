@@ -1,0 +1,103 @@
+@model HeimevernetInnlevering1.ViewModels.InboxViewModel
+@{
+    ViewData["Title"] = "Meldinger";
+    string Tid(DateTime d) => d.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+}
+<section class="operations-workspace contacts-page mt" aria-labelledby="messages-heading">
+    <div class="page-heading">
+        <div><span class="eyebrow">SAMARBEID OG ANSVAR</span><h1 id="messages-heading">Meldinger</h1></div>
+        <a asp-controller="Home" asp-action="Contacts" class="btn-submit">Åpne kontaktliste</a>
+    </div>
+    @if (Model.Threads.Count == 0)
+    {
+        <p class="empty-state">Du har ingen samtaler ennå. Start en fra kontaktlisten.</p>
+    }
+    else
+    {
+        <div class="mt-list">
+        @for (var i = 0; i < Model.Threads.Count; i++)
+        {
+            var th = Model.Threads[i];
+            <button type="button" class="mt-row@(th.Unread > 0 ? " is-unread" : "")" data-thread="@i">
+                <span class="kl-avatar is-@th.RoleClass">@th.Initials</span>
+                <span class="mt-who"><strong>@th.Title</strong><small>@th.Subtitle</small></span>
+                <span class="mt-prev">@th.Preview</span>
+                <span class="mt-meta"><time>@Tid(th.LastAtUtc)</time>@if (th.Unread > 0) { <b class="mt-badge">@th.Unread</b> }</span>
+                <svg class="mt-chev" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>
+            </button>
+        }
+        </div>
+        @for (var i = 0; i < Model.Threads.Count; i++)
+        {
+            var th = Model.Threads[i];
+            <dialog class="mt-dlg" id="thread-@i" aria-label="Samtale med @th.Title">
+                <div class="mt-box">
+                    <header class="mt-head">
+                        <span class="kl-avatar is-@th.RoleClass">@th.Initials</span>
+                        <div><strong>@th.Title</strong><small>@th.Subtitle</small></div>
+                        <button type="button" class="mt-x" data-close aria-label="Lukk">&times;</button>
+                    </header>
+                    <div class="mt-people"><span>Deltakere (@(th.Names.Count + (th.IsGroup ? 0 : 1)))</span><em>@(th.IsGroup ? string.Join(", ", th.Names) : "Du, " + th.Title)</em></div>
+                    <div class="mt-actions">
+                        <button type="button" class="mt-btn is-primary" data-focus-reply>Svar</button>
+                        @if (!th.IsGroup && th.OtherIds.Count == 1)
+                        {
+                            <a class="mt-btn" asp-controller="Home" asp-action="Contacts" asp-route-select="@th.OtherIds[0]">Se kontakt</a>
+                        }
+                        else
+                        {
+                            <a class="mt-btn" asp-controller="Home" asp-action="Contacts">Se kontakter</a>
+                        }
+                    </div>
+                    <div class="mt-msgs" data-msgs>
+                        @foreach (var m in th.Messages)
+                        {
+                            <div class="mt-msg@(m.Mine ? " is-mine" : "")">
+                                <span class="kl-avatar is-sm">@string.Concat(m.SenderName.Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(2).Select(d => char.ToUpperInvariant(d[0])))</span>
+                                <div>
+                                    <p class="mt-by"><strong>@(m.Mine ? "Du" : m.SenderName)</strong> · @Tid(m.SentAtUtc)</p>
+                                    <div class="mt-bubble">@if (!string.IsNullOrWhiteSpace(m.Subject)) { <b>@m.Subject</b> }<span>@m.Body</span></div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                    @if (th.OtherIds.Count > 0)
+                    {
+                        <form class="mt-reply" method="post" asp-controller="Messages" asp-action="@(th.IsGroup ? "SendGroup" : "Send")">
+                            @Html.AntiForgeryToken()
+                            @if (th.IsGroup) { foreach (var id in th.OtherIds) { <input type="hidden" name="recipientIds" value="@id" /> } }
+                            else { <input type="hidden" name="recipientId" value="@th.OtherIds[0]" /> }
+                            <input type="hidden" name="subject" value="@(th.IsGroup || th.Messages.Count == 0 ? th.ReplySubject : "SV: " + th.ReplySubject)" />
+                            <input type="hidden" name="returnUrl" value="@(Context.Request.Path + "?open=" + i)" />
+                            <textarea name="body" required maxlength="1800" placeholder="Skriv svar …" aria-label="Skriv svar"></textarea>
+                            <button type="submit" class="mt-send">Send svar</button>
+                        </form>
+                    }
+                </div>
+            </dialog>
+        }
+    }
+</section>
+<script>
+(function () {
+    document.querySelectorAll('.mt-row').forEach(function (row) {
+        row.addEventListener('click', function () { open(row.dataset.thread); });
+    });
+    function open(i) {
+        var d = document.getElementById('thread-' + i);
+        if (!d) return;
+        d.showModal();
+        var m = d.querySelector('[data-msgs]'); m.scrollTop = m.scrollHeight;
+    }
+    document.querySelectorAll('.mt-dlg').forEach(function (d) {
+        d.addEventListener('click', function (e) { if (e.target === d) d.close(); });
+        d.querySelector('[data-close]').addEventListener('click', function () { d.close(); });
+        d.querySelector('[data-focus-reply]').addEventListener('click', function () {
+            var t = d.querySelector('textarea'); if (t) t.focus();
+        });
+    });
+    var q = new URLSearchParams(location.search).get('open');
+    if (q === null && @(((ViewBag.OpenIndex as int?) ?? -1)) >= 0) q = '@(ViewBag.OpenIndex)';
+    if (q !== null) open(q);
+})();
+</script>

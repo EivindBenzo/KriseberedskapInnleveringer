@@ -1,0 +1,43 @@
+@model HeimevernetInnlevering1.ViewModels.MapPanelViewModel
+@using HeimevernetInnlevering1.ViewModels
+@{
+    // Razor koder all tekst automatisk, så ingenting herfra kan injisere HTML i kartet.
+    var contactLine = string.Join(" · ", new[] { Model.ContactPerson, Model.Phone }.Where(x => !string.IsNullOrWhiteSpace(x)));
+    var dial = Model.DialNumber;
+}
+<div class="mp-head@(Model.IsUrgent ? " is-urgent" : "")"><span class="mp-icon"><img src="@Model.IconUrl" alt="" width="30" height="30" /></span>
+<div><span class="mp-kicker">@Model.Kicker</span><strong class="mp-title">@Model.Title</strong></div></div>
+<div class="mp-body">
+<div class="mp-summary">
+<p class="mp-line mp-place"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path fill="currentColor" d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7zm0 9.5A2.5 2.5 0 1 1 12 6.5a2.5 2.5 0 0 1 0 5z"/></svg><span>@Model.Place</span></p>
+@if (contactLine.Length > 0)
+{
+<p class="mp-line mp-contact"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor"/><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" fill="currentColor"/></svg><span>@contactLine</span></p>
+}
+<div class="mp-chips">@foreach (var chip in Model.Chips){<span class="mp-chip is-@chip.Kind.ToString().ToLowerInvariant()">@chip.Text</span>}</div></div>
+<div class="mp-tabs" role="tablist"><button type="button" role="tab" data-tab="oversikt" aria-selected="true">Oversikt</button>
+<button type="button" role="tab" data-tab="handlinger" aria-selected="false">Handlinger</button>
+<button type="button" role="tab" data-tab="status" aria-selected="false">Status</button></div>
+<div class="mp-pane" data-pane="oversikt" role="tabpanel"><dl class="mp-facts">@foreach (var fact in Model.Overview.Where(f => !string.IsNullOrWhiteSpace(f.Value))){<div><dt>@fact.Label</dt><dd>@fact.Value</dd></div>}</dl>
+@if (!string.IsNullOrWhiteSpace(Model.Description)){<p class="mp-desc">@Model.Description</p>}
+<p class="mp-distance" hidden></p></div>
+<div class="mp-pane" data-pane="handlinger" role="tabpanel" hidden><p class="mp-hint"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>@Model.Hint</p>
+<div class="mp-actions">
+<a class="mp-action" href="@Model.RouteUrl" target="_blank" rel="noopener noreferrer" data-primary><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 20v-6a4 4 0 0 1 4-4h10"/><path d="m15 5 4 5-4 5"/></svg><span>Veibeskrivelse</span><i aria-hidden="true">›</i></a>
+@if (dial.Length > 0)
+{
+<a class="mp-action" href="tel:@dial"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg><span>@(Model.IsUrgent ? "Ring kontakt" : "Ring eier")</span><i aria-hidden="true">›</i></a>
+<a class="mp-action" href="sms:@dial"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/></svg><span>Send melding</span><i aria-hidden="true">›</i></a>
+}
+@if (Model.LinkText.Length > 0)
+{
+<a class="mp-action" href="@Model.LinkUrl"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>@Model.LinkText</span><i aria-hidden="true">›</i></a>
+}
+@if (Model.RequestUrl is not null)
+{
+<a class="mp-action" href="@Model.RequestUrl"><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M12 8v8M8 12h8"/></svg><span>Opprett forespørsel</span><i aria-hidden="true">›</i></a>
+}
+<a class="mp-action" href="@Model.LinkUrl" data-share><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="m8.3 10.9 7.4-3.8M8.3 13.1l7.4 3.8"/></svg><span>Del lenke</span><i aria-hidden="true">›</i></a>
+</div></div>
+<div class="mp-pane" data-pane="status" role="tabpanel" hidden><dl class="mp-facts">@foreach (var fact in Model.Status.Where(f => !string.IsNullOrWhiteSpace(f.Value))){<div><dt>@fact.Label</dt><dd>@fact.Value</dd></div>}</dl></div>
+</div>
