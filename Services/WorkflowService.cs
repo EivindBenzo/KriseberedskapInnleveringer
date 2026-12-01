@@ -489,6 +489,9 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
         await Mutate(async () =>
         {
             var aktør = Require(actor, AppRoles.DispatchTeam);
+            // Lock the need row until commit, so two requests for different resources cannot both
+            // read the same remaining quantity ("Mangler") and over-reserve.
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT `BehovID` FROM `Behov` WHERE `BehovID` = {behovId} FOR UPDATE");
             var ressurs = await HentRessurs(ressursId);
             var behov = await HentBehov(behovId);
             Aktivt(behov);
@@ -496,7 +499,9 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
                 throw new WorkflowException("Antallet må være større enn 0.");
             if (!WorkflowEligibility.IsEligible(ressurs, DateTime.UtcNow, GyldighetDager))
                 throw new WorkflowException("Ressursen må være tilgjengelig og ha gyldig godkjenning.");
-            if (!behov.Behovstype!.PassendeRessurstyper.Any(link => link.RessurstypeID == ressurs.RessurstypeID))
+            // A need type without links (a custom type) has no restriction, matching the "other available resources" list.
+            var matchingTypes = behov.Behovstype!.PassendeRessurstyper;
+            if (matchingTypes.Count > 0 && !matchingTypes.Any(link => link.RessurstypeID == ressurs.RessurstypeID))
                 throw new WorkflowException("Ressursen har ikke riktig type for dette behovet.");
             if (antall > behov.Mangler)
                 throw new WorkflowException(behov.Mangler <= 0 ? "Behovet er allerede fullt dekket." : $"Behovet mangler bare {behov.Mangler:0.##}.");

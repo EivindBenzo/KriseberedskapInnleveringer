@@ -79,8 +79,11 @@ public class HendelseController(IIncidentRepository incidents, WorkflowService w
         _ => 2
     };
 
+    /// <summary>Reads a comma-separated id list; values that are not numbers are ignored instead of throwing.</summary>
     private static IEnumerable<int> ParseIds(string raw) =>
-        raw.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse);
+        raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => int.TryParse(part, out var id) ? id : (int?)null)
+            .OfType<int>();
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Hovedhendelse(int id)

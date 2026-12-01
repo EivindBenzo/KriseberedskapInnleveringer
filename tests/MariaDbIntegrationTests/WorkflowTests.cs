@@ -191,6 +191,52 @@ public class WorkflowTests
     }
 
     [Fact]
+    public async Task ToSamtidigeForespørslerOmSammeBehovMedUliketRessurserOverreservererIkke()
+    {
+        await using var test = await TestDatabase.CreateAsync();
+        var a = await AktørerAsync(test);
+        var ressurs1 = await test.Workflow.RegisterResourceAsync(Ressurs("Buss 1"), a.Eier);
+        var ressurs2 = await test.Workflow.RegisterResourceAsync(Ressurs("Buss 2"), a.Eier);
+        await test.Workflow.VerifyAsync(ressurs1, true, a.DispatchVerifiserer, null);
+        await test.Workflow.VerifyAsync(ressurs2, true, a.DispatchVerifiserer, null);
+        var skjema = Behov();
+        skjema.Antall = 1;
+        var behov = await test.Workflow.CreateNeedAsync(skjema, a.Offentlig);
+
+        await using var scope1 = test.Services.CreateAsyncScope();
+        await using var scope2 = test.Services.CreateAsyncScope();
+        var w1 = scope1.ServiceProvider.GetRequiredService<WorkflowService>();
+        var w2 = scope2.ServiceProvider.GetRequiredService<WorkflowService>();
+        var results = await Task.WhenAll(
+            Try(() => w1.CreateRequestAsync(behov, ressurs1, a.Dispatch)),
+            Try(() => w2.CreateRequestAsync(behov, ressurs2, a.Dispatch)));
+
+        Assert.Equal(1, results.Count(ok => ok));
+        Assert.Equal(1, await test.Db.Forespørsler.CountAsync(f => f.BehovID == behov));
+
+        static async Task<bool> Try(Func<Task> action)
+        {
+            try { await action(); return true; } catch (WorkflowException) { return false; }
+        }
+    }
+
+    [Fact]
+    public async Task BehovMedEgendefinertTypeKanFåForespørsel()
+    {
+        await using var test = await TestDatabase.CreateAsync();
+        var a = await AktørerAsync(test);
+        var ressurs = await test.Workflow.RegisterResourceAsync(Ressurs(), a.Eier);
+        await test.Workflow.VerifyAsync(ressurs, true, a.DispatchVerifiserer, null);
+        var skjema = Behov(BehovSkjemaViewModel.AnnenType);
+        skjema.NyBehovstype = "Egendefinert behov";
+        var behov = await test.Workflow.CreateNeedAsync(skjema, a.Offentlig);
+
+        var forespørsel = await test.Workflow.CreateRequestAsync(behov, ressurs, a.Dispatch);
+
+        Assert.True(forespørsel > 0);
+    }
+
+    [Fact]
     public async Task EndringAvNavnEllerPlasseringKreverNyVerifisering()
     {
         await using var test = await TestDatabase.CreateAsync();
