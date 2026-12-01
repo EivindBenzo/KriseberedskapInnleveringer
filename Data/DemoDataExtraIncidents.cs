@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore;
 namespace HeimevernetInnlevering1.Data;
 
 /// <summary>Flere pågående hendelser, udekkede akutte behov og ubehandlede forespørsler, slik at alle roller har innhold. Kjøres én gang.</summary>
-public static class DemoDataRound22
+public static class DemoDataExtraIncidents
 {
+    // Skrives i hendelsesloggen når dataene er lagt inn, så de ikke legges inn på nytt. Teksten (DbValue i AuditAction)
+    // må ikke endres, ellers legges dataene inn en gang til i databaser som allerede har dem.
     private const AuditAction Marker = AuditAction.DemoDataExtension22;
 
     public static async Task EnsureAsync(AppDbContext db, UserManager<Bruker> users, int dispatchId, int leaderId)
