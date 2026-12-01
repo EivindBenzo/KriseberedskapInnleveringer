@@ -58,6 +58,7 @@ public sealed class TestDatabase : IAsyncDisposable
         services.AddScoped<DashboardService>();
         services.AddScoped<ShellService>();
         services.AddOverview();
+        services.AddMessagingRepositories();
         var provider = services.BuildServiceProvider();
 
         var test = new TestDatabase(baseConnection, database, provider);

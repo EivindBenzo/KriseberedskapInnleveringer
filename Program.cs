@@ -26,6 +26,7 @@ builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.IIncidentReposit
 builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.IResourceRepository, HeimevernetInnlevering1.Repositories.ResourceRepository>();
 builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.INeedRepository, HeimevernetInnlevering1.Repositories.NeedRepository>();
 builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.IUserRepository, HeimevernetInnlevering1.Repositories.UserRepository>();
+builder.Services.AddMessagingRepositories();
 builder.Services.AddOverview();
 builder.Services.AddScoped<IMapPanelRenderer, MapPanelRenderer>();
 builder.Services.AddSingleton(sp => new LocalityDataset(sp.GetRequiredService<IWebHostEnvironment>().WebRootPath));
