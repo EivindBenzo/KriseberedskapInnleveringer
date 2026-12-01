@@ -1,4 +1,5 @@
 using HeimevernetInnlevering1.Models;
+using HeimevernetInnlevering1.Repositories;
 using HeimevernetInnlevering1.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -7,25 +8,23 @@ using Microsoft.EntityFrameworkCore;
 
 namespace HeimevernetInnlevering1.Controllers;
 
-/// <summary>«Brukere»: kriseledelsen ser alle kontoer og kan endre rollen deres.</summary>
 [Authorize(Roles = AppRoles.Kriseledelse)]
-public class AdminController(UserManager<Bruker> users, BrukerAdminService admin) : Controller
+public class AdminController(UserManager<Bruker> users, IAdminRepository adminRepository, BrukerAdminService admin) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index()
     {
         var accounts = await users.Users.OrderBy(user => user.Email).ToListAsync();
+        var siste = await adminRepository.GetLastAuditActivityByUserAsync();
         var medData = await admin.BrukereMedDataAsync();
         var model = new List<AdminUserViewModel>();
         foreach (var user in accounts)
         {
             var assigned = await users.GetRolesAsync(user);
             var rolle = AppRoles.All.FirstOrDefault(assigned.Contains);
-            DateTime? sist = DateTime.TryParse(await users.GetAuthenticationTokenAsync(user, Brukerinnstillinger.Provider, Brukerinnstillinger.SistAktiv), null, System.Globalization.DateTimeStyles.RoundtripKind, out var s) ? s.ToUniversalTime() : null;
-            // «Tilgjengelig» betyr at brukeren ikke er utestengt, og enten er på vakt (dispatch og kriseledelse)
-            // eller har hatt siden åpen de siste fem minuttene.
+            DateTime? sist = DateTime.TryParse(await users.GetAuthenticationTokenAsync(user, "Profil", "SistAktiv"), null, System.Globalization.DateTimeStyles.RoundtripKind, out var s) ? s.ToUniversalTime() : null;
             var harVakt = rolle is AppRoles.Kriseledelse or AppRoles.DispatchTeam;
-            var paVakt = harVakt && (await users.GetAuthenticationTokenAsync(user, Services.ShellService.Provider, Services.ShellService.VaktToken) ?? "pa") == "pa";
+            var paVakt = harVakt && (await users.GetAuthenticationTokenAsync(user, "Profil", "Vaktstatus") ?? "pa") == "pa";
             var nettsideApen = sist is { } x && (DateTime.UtcNow - x).TotalMinutes < 5;
             var ikkeLast = !(user.LockoutEnd is { } slutt && slutt > DateTimeOffset.UtcNow);
             model.Add(new AdminUserViewModel(user.Id, user.FulltNavn, user.Email ?? user.UserName ?? "Ukjent bruker",
@@ -35,7 +34,6 @@ public class AdminController(UserManager<Bruker> users, BrukerAdminService admin
         return View(model);
     }
 
-    // Hver bruker har én rolle. Man kan ikke endre sin egen, så kriseledelsen ikke kan låse seg selv ute.
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> SetRole(int id, string role)
     {
@@ -52,7 +50,6 @@ public class AdminController(UserManager<Bruker> users, BrukerAdminService admin
             var stale = current.Where(existing => existing != role).ToList();
             var result = stale.Count == 0 ? IdentityResult.Success : await users.RemoveFromRolesAsync(user, stale);
             if (result.Succeeded && !current.Contains(role)) result = await users.AddToRoleAsync(user, role);
-            // Ny «security stamp» gjør at brukeren blir logget ut og får den nye rollen ved neste innlogging.
             if (!result.Succeeded || !(await users.UpdateSecurityStampAsync(user)).Succeeded)
             {
                 TempData["AdminError"] = "Kunne ikke endre rollen. Prøv igjen.";

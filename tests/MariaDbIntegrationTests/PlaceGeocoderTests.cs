@@ -1,6 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using HeimevernetInnlevering1.Models;
 using HeimevernetInnlevering1.Services;
 using Microsoft.Extensions.Options;
 using Xunit;
@@ -26,8 +27,8 @@ public class PlaceGeocoderTests
             Assert.Contains("KriseberedskapInnleveringer/1.0", request.Headers.UserAgent.ToString());
             return Task.FromResult(Json(Address));
         });
-        Assert.Equal("Markens gate 1, Kristiansand", await geocoder.ReverseAsync(58.1467, 7.9956));
-        Assert.Equal("Markens gate 1, Kristiansand", await geocoder.ReverseAsync(58.1467, 7.9956));
+        Assert.Equal("Markens gate 1, Kristiansand", await geocoder.ReverseAsync(new Coordinate(58.1467, 7.9956)));
+        Assert.Equal("Markens gate 1, Kristiansand", await geocoder.ReverseAsync(new Coordinate(58.1467, 7.9956)));
         Assert.Equal(1, calls);
     }
 
@@ -39,7 +40,7 @@ public class PlaceGeocoderTests
         try
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("nb-NO");
-            Assert.Equal("57.00000, 7.00000", await geocoder.ReverseAsync(57, 7));
+            Assert.Equal("57.00000, 7.00000", await geocoder.ReverseAsync(new Coordinate(57, 7)));
         }
         finally
         {
@@ -55,7 +56,7 @@ public class PlaceGeocoderTests
     public async Task MalformedResponsesFallBack(string response)
     {
         using var geocoder = Create((_, _) => Task.FromResult(Json(response)));
-        Assert.Equal("0.00000, 0.00000", await geocoder.ReverseAsync(0, 0));
+        Assert.Equal("0.00000, 0.00000", await geocoder.ReverseAsync(new Coordinate(0, 0)));
     }
 
     [Fact]
@@ -68,7 +69,7 @@ public class PlaceGeocoderTests
             return Task.FromResult(Json(Address));
         }
         using var disabled = Create(Handler, new GeocodingOptions { Enabled = false });
-        Assert.Equal("0.00000, 0.00000", await disabled.ReverseAsync(0, 0));
+        Assert.Equal("0.00000, 0.00000", await disabled.ReverseAsync(new Coordinate(0, 0)));
         Assert.Empty(await disabled.SearchAsync("Oslo"));
         using var insecure = Create(Handler, new GeocodingOptions { BaseUrl = "http://example.test/" });
         Assert.Empty(await insecure.SearchAsync("Oslo"));
@@ -94,8 +95,8 @@ public class PlaceGeocoderTests
         Assert.All(results, result =>
         {
             Assert.Equal("Oslo, Norge", result.Label);
-            Assert.Equal(59.91, result.Lat);
-            Assert.Equal(10.75, result.Lng);
+            Assert.Equal(59.91, result.Location.Latitude);
+            Assert.Equal(10.75, result.Location.Longitude);
         });
         Assert.Equal(results, await geocoder.SearchAsync("https://attacker.example/"));
         Assert.Empty(await geocoder.SearchAsync(new string('x', 121)));
@@ -124,9 +125,9 @@ public class PlaceGeocoderTests
             await release.Task.WaitAsync(cancellationToken);
             return Json(Address);
         });
-        var first = geocoder.ReverseAsync(58.1467, 7.9956);
+        var first = geocoder.ReverseAsync(new Coordinate(58.1467, 7.9956));
         await started.Task;
-        var competing = geocoder.ReverseAsync(0, 0);
+        var competing = geocoder.ReverseAsync(new Coordinate(0, 0));
         Assert.True(competing.IsCompleted);
         Assert.Equal("0.00000, 0.00000", await competing);
         Assert.Empty(await geocoder.SearchAsync("Oslo"));
@@ -144,7 +145,7 @@ public class PlaceGeocoderTests
             starts.Add(Stopwatch.GetTimestamp());
             return Task.FromResult(Json(Address));
         });
-        await geocoder.ReverseAsync(58.1467, 7.9956);
+        await geocoder.ReverseAsync(new Coordinate(58.1467, 7.9956));
         await geocoder.SearchAsync("Oslo");
         Assert.Equal(2, starts.Count);
         Assert.True(Stopwatch.GetElapsedTime(starts[0], starts[1]) >= TimeSpan.FromSeconds(1));
@@ -161,9 +162,9 @@ public class PlaceGeocoderTests
             throw new HttpRequestException("unavailable");
         }, new GeocodingOptions { TimeoutSeconds = 1 });
         var stopwatch = Stopwatch.StartNew();
-        Assert.Equal("0.00000, 0.00000", await geocoder.ReverseAsync(0, 0));
+        Assert.Equal("0.00000, 0.00000", await geocoder.ReverseAsync(new Coordinate(0, 0)));
         Assert.True(stopwatch.Elapsed < TimeSpan.FromSeconds(4));
-        Assert.Equal("1.00000, 1.00000", await geocoder.ReverseAsync(1, 1));
+        Assert.Equal("1.00000, 1.00000", await geocoder.ReverseAsync(new Coordinate(1, 1)));
         Assert.Equal(2, calls);
     }
 
@@ -174,7 +175,7 @@ public class PlaceGeocoderTests
     public async Task NonSuccessResponsesFallBack(HttpStatusCode status)
     {
         using var geocoder = Create((_, _) => Task.FromResult(new HttpResponseMessage(status)));
-        Assert.Equal("0.00000, 0.00000", await geocoder.ReverseAsync(0, 0));
+        Assert.Equal("0.00000, 0.00000", await geocoder.ReverseAsync(new Coordinate(0, 0)));
     }
 
     [Fact]

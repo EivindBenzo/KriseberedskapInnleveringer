@@ -17,7 +17,7 @@
     var focus = ViewBag.Focus as int?;
     var sted = Context.Request.Query["sted"].ToString();
     var nå = DateTime.UtcNow;
-    var harPunkt = kart.Plassering?.Lat is not null;
+    var harPunkt = kart.Plassering?.Selected is not null;
     var resourceOwner = Model?.Kontaktperson ?? User.Identity?.Name ?? "din innloggede konto";
 }
 

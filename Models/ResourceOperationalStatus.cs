@@ -18,16 +18,20 @@ public sealed record ResourceOperationalStatus(
     [JsonPropertyName("lifecycle")]
     public string Lifecycle { get; init; } = string.Empty;
 
+    /// <summary>Selve statusverdien, brukt til å velge symbol uten å sammenligne tekst.</summary>
+    [JsonIgnore]
+    public ResourceStatus Status { get; init; }
+
     public static ResourceOperationalStatus From(Ressurs ressurs, DateTime nowUtc, int dager = WorkflowEligibility.StandardGyldighetDager)
     {
         var eligible = WorkflowEligibility.IsEligible(ressurs, nowUtc, dager);
         var godkjent = WorkflowEligibility.SisteGodkjenning(ressurs);
         var gyldigTil = godkjent?.AddDays(dager);
-        var availability = Statuser.Visning(ressurs.Status);
+        var availability = ressurs.Status.Label();
         var verification = ressurs.Status switch
         {
-            Statuser.Ressurs.Avvist => "Avvist",
-            Statuser.Ressurs.VenterPåVerifisering or Statuser.Ressurs.Returnert => "Venter på verifisering",
+            ResourceStatus.Rejected => "Avvist",
+            ResourceStatus.PendingVerification or ResourceStatus.Returned => "Venter på verifisering",
             _ when godkjent is null => "Venter på verifisering",
             _ when gyldigTil <= nowUtc => "Godkjenning utløpt",
             _ => "Godkjent"
@@ -36,7 +40,7 @@ public sealed record ResourceOperationalStatus(
             ? "Kan forespørres nå · Tilgjengelig · Godkjent"
             : $"Kan ikke forespørres nå · {availability} · {verification}";
         return new(eligible, availability, verification, AsUtc(godkjent), AsUtc(gyldigTil), statusText)
-        { Lifecycle = availability };
+        { Lifecycle = availability, Status = ressurs.Status };
     }
 
     private static DateTime? AsUtc(DateTime? value) =>

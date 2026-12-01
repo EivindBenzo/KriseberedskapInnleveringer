@@ -24,11 +24,11 @@ public class OperationsController(AppDbContext db, WorkflowService workflow) : C
         Run(() => workflow.VerifyAsync(id, approve, User, reason), approve ? "Ressursen er godkjent og kan nå forespørres." : "Ressursen er avvist.");
 
     [HttpPost, Authorize(Roles = AppRoles.Kriseledelse)]
-    public Task<IActionResult> NeedStatus(int id, string status, string? reason) =>
+    public Task<IActionResult> NeedStatus(int id, NeedStatus status, string? reason) =>
         Run(() => workflow.ChangeNeedStatusAsync(id, status, User, reason));
 
     [HttpPost, Authorize(Roles = AppRoles.Kriseledelse)]
-    public Task<IActionResult> Prioritize(int id, string priority, string? reason) =>
+    public Task<IActionResult> Prioritize(int id, NeedPriority priority, string? reason) =>
         Run(() => workflow.ChangeNeedPriorityAsync(id, priority, User, reason));
 
     [HttpPost, Authorize(Roles = AppRoles.DispatchTeam)]
@@ -52,12 +52,12 @@ public class OperationsController(AppDbContext db, WorkflowService workflow) : C
         Run(() => workflow.CancelAsync(id, User, reason));
 
     [HttpPost, Authorize(Roles = AppRoles.DispatchTeam)]
-    public Task<IActionResult> Assignment(int id, string status, string? reason, DateTime? expectedArrival,
+    public Task<IActionResult> Assignment(int id, AssignmentProgress status, string? reason, DateTime? expectedArrival,
         string? receivingContact, decimal? deliveredQuantity, string? deviation) =>
         Run(() => workflow.UpdateAssignmentAsync(id, status, User, reason, expectedArrival, receivingContact,
-            deliveredQuantity, deviation), status == Statuser.Fremdrift.Fullført
+            deliveredQuantity, deviation), status == AssignmentProgress.Completed
                 ? "Overleveringen er bekreftet og oppdraget er fullført."
-                : $"Tildelingen er oppdatert til {Statuser.Visning(status)}.");
+                : $"Tildelingen er oppdatert til {status.Label().ToLowerInvariant()}.");
 
     [HttpPost, Authorize(Roles = AppRoles.Ressursleverandor)]
     public Task<IActionResult> Availability(int id, bool available, string? reason) =>

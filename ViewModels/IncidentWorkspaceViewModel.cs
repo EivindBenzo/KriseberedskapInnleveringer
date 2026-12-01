@@ -10,6 +10,6 @@ public sealed class IncidentWorkspaceViewModel
     public IReadOnlyList<HendelseLoggRad> Activity { get; init; } = [];
 }
 
-public sealed record HendelseLoggRad(DateTime Tidspunkt, string Handling, string? Tekst, string Aktør);
+public sealed record HendelseLoggRad(DateTime Tidspunkt, AuditAction Handling, string? Tekst, string Aktør);
 
 public sealed record HendelseKort(int Tiltak, int TiltakFerdig, int Ressurser, int Aktører, int Prosent, int Behov);

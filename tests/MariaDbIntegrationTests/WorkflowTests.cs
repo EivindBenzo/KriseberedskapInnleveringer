@@ -21,7 +21,7 @@ public class WorkflowTests
 
     private static BehovSkjemaViewModel Behov(int behovstype = 1) => new()
     {
-        BehovstypeID = behovstype, Beskrivelse = "Transport av seks personer", Prioritet = Statuser.Prioritet.Akutt,
+        BehovstypeID = behovstype, Beskrivelse = "Transport av seks personer", Prioritet = NeedPriority.Urgent,
         Antall = 6, Kontaktperson = "Olav", Kontakttelefon = "40000000", Stedsnavn = "Hamar", Breddegrad = 60.8, Lengdegrad = 11.1
     };
 
@@ -37,7 +37,7 @@ public class WorkflowTests
         (await test.BrukerAsync(AppRoles.OffentligAktor)).Principal,
         (await test.BrukerAsync(AppRoles.Kriseledelse)).Principal);
 
-    private static async Task<string> RessursStatus(TestDatabase test, int id)
+    private static async Task<ResourceStatus> RessursStatus(TestDatabase test, int id)
     {
         test.Db.ChangeTracker.Clear();
         return (await test.Db.Ressurser.SingleAsync(r => r.RessursID == id)).Status;
@@ -50,33 +50,33 @@ public class WorkflowTests
         var a = await AktørerAsync(test);
 
         var ressursId = await test.Workflow.RegisterResourceAsync(Ressurs(), a.Eier);
-        Assert.Equal(Statuser.Ressurs.VenterPåVerifisering, await RessursStatus(test, ressursId));
+        Assert.Equal(ResourceStatus.PendingVerification, await RessursStatus(test, ressursId));
 
         await test.Workflow.VerifyAsync(ressursId, true, a.DispatchVerifiserer, null);
-        Assert.Equal(Statuser.Ressurs.Tilgjengelig, await RessursStatus(test, ressursId));
-        Assert.Equal(1, await test.Db.Verifiseringer.CountAsync(v => v.RessursID == ressursId && v.Resultat == Statuser.Resultat.Godkjent));
+        Assert.Equal(ResourceStatus.Available, await RessursStatus(test, ressursId));
+        Assert.Equal(1, await test.Db.Verifiseringer.CountAsync(v => v.RessursID == ressursId && v.Resultat == VerificationResult.Approved));
 
         var behovId = await test.Workflow.CreateNeedAsync(Behov(), a.Offentlig);
         var forespørselId = await test.Workflow.CreateRequestAsync(behovId, ressursId, a.Dispatch);
-        Assert.Equal(Statuser.Ressurs.Forespurt, await RessursStatus(test, ressursId));
-        Assert.Equal(Statuser.Behov.Vurderes, (await test.Db.Behov.SingleAsync(b => b.BehovID == behovId)).Status);
+        Assert.Equal(        ResourceStatus.Requested, await RessursStatus(test, ressursId));
+                Assert.Equal(NeedStatus.UnderReview, (await test.Db.Behov.SingleAsync(b => b.BehovID == behovId)).Status);
 
         await test.Workflow.RespondAsync(forespørselId, true, a.Eier, null);
         await test.Workflow.AllocateAsync(forespørselId, a.Dispatch);
-        Assert.Equal(Statuser.Ressurs.Tildelt, await RessursStatus(test, ressursId));
+        Assert.Equal(ResourceStatus.Assigned, await RessursStatus(test, ressursId));
         var tildeling = await test.Db.Tildelinger.SingleAsync(t => t.ForespørselID == forespørselId);
-        Assert.Equal(Statuser.Fremdrift.Bekreftet, tildeling.Fremdrift);
-        Assert.Equal(Statuser.Behov.Tildelt, (await test.Db.Behov.SingleAsync(b => b.BehovID == behovId)).Status);
+        Assert.Equal(        AssignmentProgress.Confirmed, tildeling.Fremdrift);
+                Assert.Equal(NeedStatus.Assigned, (await test.Db.Behov.SingleAsync(b => b.BehovID == behovId)).Status);
 
-        foreach (var steg in new[] { Statuser.Fremdrift.PåVei, Statuser.Fremdrift.Fremme, Statuser.Fremdrift.Fullført })
+        foreach (var steg in new[] { AssignmentProgress.EnRoute, AssignmentProgress.Arrived, AssignmentProgress.Completed })
             await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, steg, a.Dispatch, null);
-        Assert.Equal(Statuser.Ressurs.Returnert, await RessursStatus(test, ressursId));
+        Assert.Equal(ResourceStatus.Returned, await RessursStatus(test, ressursId));
         Assert.NotNull((await test.Db.Tildelinger.SingleAsync(t => t.TildelingID == tildeling.TildelingID)).Fullført);
 
         // Etter retur må ressursen verifiseres på nytt før den kan forespørres igjen.
         var nyttBehov = await test.Workflow.CreateNeedAsync(Behov(), a.Offentlig);
         await Assert.ThrowsAsync<WorkflowException>(() => test.Workflow.CreateRequestAsync(nyttBehov, ressursId, a.Dispatch));
-        await test.Workflow.ChangeNeedStatusAsync(behovId, Statuser.Behov.Løst, a.Leder, "Ferdig");
+        await test.Workflow.ChangeNeedStatusAsync(behovId, NeedStatus.Resolved, a.Leder, "Ferdig");
         Assert.True(await test.Db.Hendelseslogg.CountAsync(l => l.RessursID == ressursId) >= 7);
     }
 
@@ -92,7 +92,7 @@ public class WorkflowTests
         var verifiserer = (await test.BrukerAsync(AppRoles.DispatchTeam)).Principal;
         await Assert.ThrowsAsync<WorkflowException>(() => test.Workflow.VerifyAsync(id, false, verifiserer, " "));
         await test.Workflow.VerifyAsync(id, false, verifiserer, "Mangler dokumentasjon");
-        Assert.Equal(Statuser.Ressurs.Avvist, await RessursStatus(test, id));
+        Assert.Equal(ResourceStatus.Rejected, await RessursStatus(test, id));
         Assert.Equal("Mangler dokumentasjon", (await test.Db.Verifiseringer.SingleAsync()).Begrunnelse);
     }
 
@@ -125,8 +125,8 @@ public class WorkflowTests
         await Assert.ThrowsAsync<WorkflowException>(() => test.Workflow.AllocateAsync(forespørsel, a.Dispatch));
 
         await test.Workflow.RespondAsync(forespørsel, false, a.Eier, "Ikke ledig likevel");
-        Assert.Equal(Statuser.Ressurs.Tilgjengelig, await RessursStatus(test, ressurs));
-        Assert.Equal(Statuser.Svar.Avslått, (await test.Db.Forespørsler.SingleAsync()).Svar);
+        Assert.Equal(ResourceStatus.Available, await RessursStatus(test, ressurs));
+        Assert.Equal(RequestResponse.Declined, (await test.Db.Forespørsler.SingleAsync()).Svar);
     }
 
     [Fact]
@@ -140,8 +140,8 @@ public class WorkflowTests
         var forespørsel = await test.Workflow.CreateRequestAsync(behov, ressurs, a.Dispatch);
         await test.Workflow.RespondAsync(forespørsel, true, a.Eier, null);
         await test.Workflow.CancelAsync(forespørsel, a.Dispatch, "Behovet ble dekket på annen måte");
-        Assert.Equal(Statuser.Ressurs.Tilgjengelig, await RessursStatus(test, ressurs));
-        Assert.Equal(Statuser.Svar.Avbrutt, (await test.Db.Forespørsler.SingleAsync()).Svar);
+        Assert.Equal(ResourceStatus.Available, await RessursStatus(test, ressurs));
+        Assert.Equal(RequestResponse.Cancelled, (await test.Db.Forespørsler.SingleAsync()).Svar);
     }
 
     [Fact]
@@ -157,10 +157,10 @@ public class WorkflowTests
         await test.Workflow.AllocateAsync(forespørsel, a.Dispatch);
         var tildeling = await test.Db.Tildelinger.SingleAsync();
         await Assert.ThrowsAsync<WorkflowException>(() =>
-            test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, Statuser.Fremdrift.Fullført, a.Dispatch, null));
-        await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, Statuser.Fremdrift.PåVei, a.Dispatch, null);
-        await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, Statuser.Fremdrift.Fremme, a.Dispatch, null);
-        Assert.Equal(Statuser.Ressurs.IBruk, await RessursStatus(test, ressurs));
+            test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID,             AssignmentProgress.Completed, a.Dispatch, null));
+                    await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, AssignmentProgress.EnRoute, a.Dispatch, null);
+                    await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, AssignmentProgress.Arrived, a.Dispatch, null);
+                    Assert.Equal(ResourceStatus.InUse, await RessursStatus(test, ressurs));
     }
 
     [Fact]
@@ -200,11 +200,11 @@ public class WorkflowTests
 
         var bareKontakt = Ressurs(); bareKontakt.Kontaktperson = "Ny kontakt";
         Assert.False(await test.Workflow.UpdateResourceAsync(ressurs, bareKontakt, a.Eier));
-        Assert.Equal(Statuser.Ressurs.Tilgjengelig, await RessursStatus(test, ressurs));
+        Assert.Equal(ResourceStatus.Available, await RessursStatus(test, ressurs));
 
         var flyttet = Ressurs(); flyttet.Breddegrad = 61.0;
         Assert.True(await test.Workflow.UpdateResourceAsync(ressurs, flyttet, a.Eier));
-        Assert.Equal(Statuser.Ressurs.VenterPåVerifisering, await RessursStatus(test, ressurs));
+        Assert.Equal(ResourceStatus.PendingVerification, await RessursStatus(test, ressurs));
     }
 
     [Fact]
@@ -302,7 +302,7 @@ public class WorkflowTests
         var behov = await test.Workflow.CreateNeedAsync(Behov(), a.Offentlig);
         await test.Workflow.CreateRequestAsync(behov, ressurs, a.Dispatch);
         await Assert.ThrowsAsync<WorkflowException>(() =>
-            test.Workflow.ChangeNeedStatusAsync(behov, Statuser.Behov.Løst, a.Leder, "Ferdig"));
+            test.Workflow.ChangeNeedStatusAsync(behov, NeedStatus.Resolved, a.Leder, "Ferdig"));
     }
 
     [Fact]
@@ -322,12 +322,12 @@ public class WorkflowTests
         var ressurs = await test.Db.Ressurser.SingleAsync(r => r.RessursID == ressursId);
         Assert.Equal(1, ressurs.TilgjengeligAntall);
         Assert.Equal(1, ressurs.ReservertAntall);
-        Assert.Equal(Statuser.Ressurs.Tilgjengelig, ressurs.Status);
+        Assert.Equal(ResourceStatus.Available, ressurs.Status);
 
         await test.Workflow.RespondAsync(forespørselId, true, a.Eier, null);
         await test.Workflow.AllocateAsync(forespørselId, a.Dispatch);
         var tildeling = await test.Db.Tildelinger.SingleAsync(t => t.ForespørselID == forespørselId);
-        foreach (var steg in new[] { Statuser.Fremdrift.PåVei, Statuser.Fremdrift.Fremme, Statuser.Fremdrift.Fullført })
+        foreach (var steg in new[] { AssignmentProgress.EnRoute, AssignmentProgress.Arrived, AssignmentProgress.Completed })
             await test.Workflow.UpdateAssignmentAsync(tildeling.TildelingID, steg, a.Dispatch, null);
 
         test.Db.ChangeTracker.Clear();
@@ -335,6 +335,6 @@ public class WorkflowTests
         Assert.Equal(1, ressurs.Antall);
         Assert.Equal(0, ressurs.ReservertAntall);
         Assert.Equal(1, ressurs.TilgjengeligAntall);
-        Assert.Equal(Statuser.Ressurs.Tilgjengelig, ressurs.Status);
+        Assert.Equal(ResourceStatus.Available, ressurs.Status);
     }
 }

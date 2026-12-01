@@ -95,7 +95,7 @@ public class ErModellTests
         Assert.Equal(58.146712m, lagret.Breddegrad);
         Assert.Equal("Generator", lagret.Ressurstype!.Navn);
         Assert.Equal("Åse", lagret.Eier!.Fornavn);
-        Assert.Equal(Statuser.Ressurs.VenterPåVerifisering, lagret.Status);
+        Assert.Equal(ResourceStatus.PendingVerification, lagret.Status);
     }
 
     [Fact]
@@ -172,10 +172,10 @@ public class ErModellTests
             VALUES (1, {offentlig.Id}, 'Transport', 'akutt', 2, 'Kari', '40000001', 58.1, 8.0, 'Vennesla', 'ny', NOW())
             """);
         var behovId = await test.Db.Behov.MaxAsync(b => b.BehovID);
-        await Sql(test.Db, $"INSERT INTO Hendelseslogg (UtførtAv, BehovID, Tidspunkt, Handling, Begrunnelse) VALUES ({offentlig.Id}, {behovId}, NOW(), 'BehovMeldt', 'Test')");
+        await Sql(test.Db, $"INSERT INTO Hendelseslogg (UtførtAv, BehovID, Tidspunkt, Handling, Begrunnelse) VALUES ({offentlig.Id}, {behovId}, NOW(), 'BehovRegistrert', 'Test')");
         await Sql(test.Db, $"DELETE FROM Behov WHERE BehovID = {behovId}");
 
-        var logg = await test.Db.Hendelseslogg.AsNoTracking().SingleAsync(l => l.Handling == "BehovMeldt");
+        var logg = await test.Db.Hendelseslogg.AsNoTracking().SingleAsync(l => l.Handling == AuditAction.NeedRegistered);
         Assert.Null(logg.BehovID);
     }
 }
