@@ -203,6 +203,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 t.HasCheckConstraint("CK_Ressurs_Status", IListe<ResourceStatus>("Status"));
                 // Forbruksvarer kan gå tomme (0), men aldri under null. Reservert kan aldri være negativt.
                 t.HasCheckConstraint("CK_Ressurs_Antall", "`Antall` >= 0 AND `ReservertAntall` >= 0");
+            t.HasCheckConstraint("CK_Ressurs_Reservert", "`ReservertAntall` <= `Antall`");
                 t.HasCheckConstraint("CK_Ressurs_Periode", "`TilgjengeligTil` IS NULL OR `TilgjengeligTil` >= `TilgjengeligFra`");
                 t.HasCheckConstraint("CK_Ressurs_Koordinater", "`Breddegrad` BETWEEN -90 AND 90 AND `Lengdegrad` BETWEEN -180 AND 180");
             });
