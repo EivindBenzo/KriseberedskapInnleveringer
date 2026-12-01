@@ -1,0 +1,42 @@
+@model OverviewModel
+@using HeimevernetInnlevering1.Services.Overview
+@{
+    var provider = Model.Provider ?? new ProviderOverview();
+}
+<div class="ov-row ov-row-2">
+    <article class="ov-card">
+        <h3>Ressurser som krever handling</h3>
+        @if (provider.ActionItems.Count == 0) { <p class="ph-empty">Ingenting krever handling akkurat nå.</p> }
+        @foreach (var row in provider.ActionItems)
+        {
+            <div class="ov-item"><span class="ov-ic">@OverviewHtml.Svg(OverviewHtml.IconFor(row.IconKey))</span><div class="ov-item-t"><strong>@row.Title</strong><small>@row.Subtitle</small></div><a class="ov-btn" href="@row.Url">@row.ActionLabel</a></div>
+        }
+    </article>
+    <article class="ov-card">
+        <h3>Ressursoversikt</h3>
+        <div class="ov-tiles ov-tiles-2">
+            @foreach (var type in provider.ResourceTypes) { <div class="ov-tile is-row"><span class="ov-ic">@OverviewHtml.Svg(OverviewHtml.IconFor(type.TypeName))</span><div><strong>@type.TypeName</strong><small>@type.Total totalt · @type.Available tilgjengelige</small></div></div> }
+        </div>
+        @if (provider.ResourceTypes.Count == 0) { <p class="ph-empty">Ingen ressurser registrert.</p> }
+        <a class="ov-link" href="@Url.Action("Resources", "Home")">Alle ressurser →</a>
+    </article>
+</div>
+<div class="ov-row ov-row-2">
+    <article class="ov-card">
+        <h3>Aktive leveranser</h3>
+        @if (provider.Deliveries.Count == 0) { <p class="ph-empty">Ingen aktive leveranser.</p> }
+        else
+        {
+            <table class="ov-table">
+                <thead><tr><th>Status</th><th>Ressurs</th><th>Destinasjon</th><th>Mengde</th><th>Neste handling</th></tr></thead>
+                <tbody>
+                @foreach (var row in provider.Deliveries)
+                {
+                    <tr><td><span class="ov-pill @row.BadgeClass">@row.Badge</span></td><td>@row.Title</td><td>@row.Subtitle</td><td>@row.Detail</td><td><a class="ov-btn" href="@row.Url">@row.ActionLabel</a></td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </article>
+    <partial name="_OverviewActivity" model="Model.RecentActivity" view-data='new ViewDataDictionary(ViewData) { ["Heading"] = "Siste aktivitet", ["EmptyText"] = "Ingen aktivitet ennå." }' />
+</div>

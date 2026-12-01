@@ -34,14 +34,22 @@ public class ShellService(AppDbContext db, UserManager<Bruker> users)
     public const string VaktToken = "Vaktstatus";
     public const string SettToken = "VarselSett";
 
-    public static string Nøkkel(VarselElement v) => v.Kategori + "|" + v.Tekst + "|" + v.Tid.Ticks;
+    /// <summary>Antall dager tilbake i tid varsler om statusendringer og meldinger hentes fra.</summary>
+    private const int VarselDager = 7;
+    /// <summary>Maks antall akutte behov og statusendringer som vises som varsler.</summary>
+    private const int MaxAkutteOgStatusVarsler = 3;
+    /// <summary>Maks antall nye meldinger som vises som varsler.</summary>
+    private const int MaxMeldingsvarsler = 5;
+    /// <summary>Lengste tekst i et varsel før den kortes ned med «…».</summary>
+    private const int MaxVarseltekstLengde = 70;
+    /// <summary>Antall tegn som beholdes foran «…» når en varseltekst kortes ned.</summary>
+    private const int KortetTekstLengde = MaxVarseltekstLengde - 3;
+    /// <summary>Antall initialer som vises i avataren.</summary>
+    private const int MaxInitialer = 2;
+    /// <summary>Antall tegn fra slutten av profilbildet som inngår i versjonsnøkkelen.</summary>
+    private const int BildeVersjonTegn = 8;
 
-    public static string Menneskelig(string? tekst)
-    {
-        if (string.IsNullOrEmpty(tekst)) return "";
-        var s = System.Text.RegularExpressions.Regex.Replace(tekst, @"(?<=\p{Ll})(?=\p{Lu})", " ");
-        return s.Length > 1 ? s[..1] + s[1..].ToLowerInvariant() : s;
-    }
+    public static string Nøkkel(VarselElement v) => v.Kategori + "|" + v.Tekst + "|" + v.Tid.Ticks;
 
     public static readonly (string Nøkkel, string Tittel, string Beskrivelse)[] Kategorier =
     [
@@ -77,15 +85,15 @@ public class ShellService(AppDbContext db, UserManager<Bruker> users)
             return _cache = new ShellModel();
 
         var valg = LesValg(await users.GetAuthenticationTokenAsync(user, Provider, VarselToken));
-        var siden = DateTime.UtcNow.AddDays(-7);
+        var siden = DateTime.UtcNow.AddDays(-VarselDager);
         var driftsrolle = principal.IsInRole(AppRoles.DispatchTeam) || principal.IsInRole(AppRoles.Kriseledelse);
         var varsler = new List<VarselElement>();
 
         var ventende = 0;
         if (driftsrolle)
-            ventende = await db.Forespørsler.AsNoTracking().CountAsync(f => f.Svar == Statuser.Svar.Venter);
+            ventende = await db.Forespørsler.AsNoTracking().CountAsync(f => f.Svar == RequestResponse.Pending);
         else if (principal.IsInRole(AppRoles.Ressursleverandor))
-            ventende = await db.Forespørsler.AsNoTracking().CountAsync(f => f.Svar == Statuser.Svar.Venter && f.Ressurs!.EierID == id);
+            ventende = await db.Forespørsler.AsNoTracking().CountAsync(f => f.Svar == RequestResponse.Pending && f.Ressurs!.EierID == id);
         if (ventende > 0 && valg["foresporsler"])
             varsler.Add(new("foresporsler", ventende == 1 ? "1 forespørsel venter på svar" : $"{ventende} forespørsler venter på svar",
                 "Åpne forespørsler", "Home", "Dashboard", DateTime.UtcNow));
@@ -93,8 +101,8 @@ public class ShellService(AppDbContext db, UserManager<Bruker> users)
         if (driftsrolle && valg["akutt"])
         {
             var akutte = await db.Behov.AsNoTracking()
-                .Where(b => b.Prioritet == Statuser.Prioritet.Akutt && (b.Status == Statuser.Behov.Ny || b.Status == Statuser.Behov.Vurderes))
-                .OrderByDescending(b => b.Registrert).Take(3).Select(b => new { b.Beskrivelse, b.Stedsnavn, b.Registrert }).ToListAsync();
+                .Where(b => b.Prioritet == NeedPriority.Urgent && (b.Status == NeedStatus.New || b.Status == NeedStatus.UnderReview))
+                .OrderByDescending(b => b.Registrert).Take(MaxAkutteOgStatusVarsler).Select(b => new { b.Beskrivelse, b.Stedsnavn, b.Registrert }).ToListAsync();
             varsler.AddRange(akutte.Select(b => new VarselElement("akutt", "Akutt behov: " + Forkort(b.Beskrivelse), b.Stedsnavn, "Home", "Map", b.Registrert)));
         }
 
@@ -105,8 +113,8 @@ public class ShellService(AppDbContext db, UserManager<Bruker> users)
                 logg = logg.Where(l => l.BehovID != null && db.Behov.Any(b => b.BehovID == l.BehovID && b.RegistrertAvID == id));
             else if (principal.IsInRole(AppRoles.Ressursleverandor))
                 logg = logg.Where(l => l.RessursID != null && db.Ressurser.Any(r => r.RessursID == l.RessursID && r.EierID == id));
-            var endringer = await logg.OrderByDescending(l => l.Tidspunkt).Take(3).Select(l => new { l.Handling, l.Begrunnelse, l.Tidspunkt }).ToListAsync();
-            varsler.AddRange(endringer.Select(l => new VarselElement("status", Forkort(Menneskelig(l.Handling)), Forkort(l.Begrunnelse), "Home", "Dashboard", l.Tidspunkt)));
+            var endringer = await logg.OrderByDescending(l => l.Tidspunkt)            .Take(MaxAkutteOgStatusVarsler).Select(l => new { l.Handling, l.Begrunnelse, l.Tidspunkt }).ToListAsync();
+                        varsler.AddRange(endringer.Select(l => new VarselElement("status", Forkort(l.Handling.Label()), Forkort(l.Begrunnelse), "Home", "Dashboard", l.Tidspunkt)));
         }
 
         var meldinger = await db.Meldinger.AsNoTracking().CountAsync(m => m.MottakerID == id && m.Lest == null);
@@ -114,24 +122,24 @@ public class ShellService(AppDbContext db, UserManager<Bruker> users)
         {
             var nyeMeldinger = await db.Meldinger.AsNoTracking()
                 .Where(m => m.MottakerID == id && m.Sendt >= siden)
-                .OrderByDescending(m => m.Sendt).Take(5)
+                .OrderByDescending(m => m.Sendt).Take(MaxMeldingsvarsler)
                 .Select(m => new { Navn = m.SendtAv!.FulltNavn, m.Emne, m.Sendt }).ToListAsync();
             varsler.AddRange(nyeMeldinger.Select(m => new VarselElement("meldinger", "Ny melding fra " + m.Navn,
                 Forkort(m.Emne) + " · " + m.Sendt.ToString("dd.MM HH:mm"), "Messages", "Inbox", m.Sendt)));
         }
         var sett = (await users.GetAuthenticationTokenAsync(user, Provider, SettToken) ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries).ToHashSet();
         var bilde = await users.GetAuthenticationTokenAsync(user, Provider, "Profilbilde");
-        var hendelser = driftsrolle ? await db.Hendelser.AsNoTracking().CountAsync(h => h.Status == Statuser.Hendelse.Aktiv) : 0;
+        var hendelser = driftsrolle ? await db.Hendelser.AsNoTracking().CountAsync(h => h.Status == IncidentStatus.Active) : 0;
         return _cache = new ShellModel
         {
             Navn = user.FulltNavn,
-            Initialer = string.Concat(user.FulltNavn.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => char.IsLetter(p[0])).Select(p => char.ToUpperInvariant(p[0])).Take(2)) is { Length: > 0 } i ? i : "?",
+            Initialer = string.Concat(user.FulltNavn.Split(' ', StringSplitOptions.RemoveEmptyEntries).Where(p => char.IsLetter(p[0])).Select(p => char.ToUpperInvariant(p[0])).Take(MaxInitialer)) is { Length: > 0 } i ? i : "?",
             Varsler = varsler.OrderByDescending(v => v.Tid).ToList(),
             AntallUlest = varsler.Count(v => !sett.Contains(Nøkkel(v))),
             Nøkler = varsler.Select(Nøkkel).ToList(),
             Sett = sett,
             HarBilde = bilde is not null,
-            BildeVersjon = bilde is null ? "" : bilde.Length.ToString("x") + bilde[^Math.Min(8, bilde.Length)..].GetHashCode().ToString("x"),
+            BildeVersjon = bilde is null ? "" : bilde.Length.ToString("x") + bilde[^Math.Min(BildeVersjonTegn, bilde.Length)..].GetHashCode().ToString("x"),
             Forespørsler = ventende,
             Meldinger = meldinger,
             AktiveHendelser = hendelser
@@ -139,5 +147,5 @@ public class ShellService(AppDbContext db, UserManager<Bruker> users)
     }
 
     private static string Forkort(string? tekst) =>
-        string.IsNullOrWhiteSpace(tekst) ? "" : tekst.Length > 70 ? tekst[..67] + "…" : tekst;
+        string.IsNullOrWhiteSpace(tekst) ? "" : tekst.Length > MaxVarseltekstLengde ? tekst[..KortetTekstLengde] + "…" : tekst;
 }

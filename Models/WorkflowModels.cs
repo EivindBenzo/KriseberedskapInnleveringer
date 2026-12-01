@@ -5,7 +5,7 @@ namespace HeimevernetInnlevering1.Models;
 public class WorkflowOptions
 {
     /// <summary>Hvor mange dager en godkjenning (Verifisering med resultat «godkjent») gjelder.</summary>
-    public int VerificationValidityDays { get; set; } = 30;
+    public int VerificationValidityDays { get; set; } = WorkflowEligibility.StandardGyldighetDager;
 }
 
 /// <summary>Regler for når en ressurs kan forespørres. Brukes både i databasespørringer og i minnet.</summary>
@@ -15,7 +15,7 @@ public static class WorkflowEligibility
 
     /// <summary>Siste godkjenning for ressursen (krever at Verifiseringer er lastet).</summary>
     public static DateTime? SisteGodkjenning(Ressurs ressurs) =>
-        ressurs.Verifiseringer.Where(v => v.Resultat == Statuser.Resultat.Godkjent)
+        ressurs.Verifiseringer.Where(v => v.Resultat == VerificationResult.Approved)
             .Select(v => (DateTime?)v.Tidspunkt).Max();
 
     public static DateTime? GodkjentTil(Ressurs ressurs, int dager = StandardGyldighetDager) =>
@@ -24,16 +24,26 @@ public static class WorkflowEligibility
     public static bool HasCurrentApproval(Ressurs ressurs, DateTime nowUtc, int dager = StandardGyldighetDager) =>
         SisteGodkjenning(ressurs) is DateTime godkjent && godkjent <= nowUtc && godkjent.AddDays(dager) > nowUtc;
 
+    /// <summary>Ligger dagen innenfor perioden ressursen er oppgitt som tilgjengelig (fra og til, begge dager medregnet)?</summary>
+    public static bool IsWithinAvailabilityPeriod(Ressurs ressurs, DateTime nowUtc)
+    {
+        var today = DateOnly.FromDateTime(nowUtc);
+        return ressurs.TilgjengeligFra <= today && (ressurs.TilgjengeligTil is null || ressurs.TilgjengeligTil >= today);
+    }
+
     public static bool IsEligible(Ressurs ressurs, DateTime nowUtc, int dager = StandardGyldighetDager) =>
-        ressurs.Status == Statuser.Ressurs.Tilgjengelig && ressurs.TilgjengeligAntall > 0 &&
+        ressurs.Status == ResourceStatus.Available && ressurs.TilgjengeligAntall > 0 &&
+        IsWithinAvailabilityPeriod(ressurs, nowUtc) &&
         HasCurrentApproval(ressurs, nowUtc, dager);
 
     /// <summary>Samme regel som <see cref="IsEligible"/>, skrevet slik at EF Core kan oversette den til SQL.</summary>
     public static Expression<Func<Ressurs, bool>> EligibleExpression(DateTime nowUtc, int dager = StandardGyldighetDager)
     {
         var grense = nowUtc.AddDays(-dager);
-        return r => r.Status == Statuser.Ressurs.Tilgjengelig && r.Antall > r.ReservertAntall &&
-                    r.Verifiseringer.Any(v => v.Resultat == Statuser.Resultat.Godkjent &&
+        var today = DateOnly.FromDateTime(nowUtc);
+        return r => r.Status == ResourceStatus.Available && r.Antall > r.ReservertAntall &&
+                    r.TilgjengeligFra <= today && (r.TilgjengeligTil == null || r.TilgjengeligTil >= today) &&
+                    r.Verifiseringer.Any(v => v.Resultat == VerificationResult.Approved &&
                                               v.Tidspunkt > grense && v.Tidspunkt <= nowUtc);
     }
 
@@ -41,42 +51,32 @@ public static class WorkflowEligibility
     public static Expression<Func<Ressurs, bool>> TrengerVerifisering(DateTime nowUtc, int dager = StandardGyldighetDager)
     {
         var grense = nowUtc.AddDays(-dager);
-        return r => r.Status == Statuser.Ressurs.VenterPåVerifisering || r.Status == Statuser.Ressurs.Returnert ||
-                    ((r.Status == Statuser.Ressurs.Tilgjengelig || r.Status == Statuser.Ressurs.Utilgjengelig) &&
-                     !r.Verifiseringer.Any(v => v.Resultat == Statuser.Resultat.Godkjent && v.Tidspunkt > grense));
+        return r => r.Status == ResourceStatus.PendingVerification || r.Status == ResourceStatus.Returned ||
+                    ((r.Status == ResourceStatus.Available || r.Status == ResourceStatus.Unavailable) &&
+                     !r.Verifiseringer.Any(v => v.Resultat == VerificationResult.Approved && v.Tidspunkt > grense));
     }
 }
 
 public static class WorkflowTransitions
 {
     /// <summary>Lovlige overganger for Behov.Status som kriseledelsen kan gjøre manuelt.</summary>
-    public static bool CanMoveNeed(string from, string to) => (from, to) switch
+    public static bool CanMoveNeed(NeedStatus from, NeedStatus to) => (from, to) switch
     {
-        (Statuser.Behov.Ny, Statuser.Behov.Vurderes) => true,
-        (Statuser.Behov.Ny or Statuser.Behov.Vurderes or Statuser.Behov.Tildelt, Statuser.Behov.Løst) => true,
+        (NeedStatus.New, NeedStatus.UnderReview) => true,
+        (NeedStatus.New or NeedStatus.UnderReview or NeedStatus.Assigned, NeedStatus.Resolved) => true,
         _ => false
     };
 
-    public static bool IsActive(string status) => Statuser.Behov.Aktive.Contains(status);
+    public static bool IsActive(NeedStatus status) => StatusGroups.ActiveNeeds.Contains(status);
 
     /// <summary>Fremdriften i en tildeling går ett steg om gangen: bekreftet → på vei → fremme → fullført.</summary>
-    public static bool CanMoveAssignment(string from, string to)
-    {
-        var steg = Array.IndexOf(Statuser.Fremdrift.Rekkefølge, from);
-        return steg >= 0 && steg < Statuser.Fremdrift.Rekkefølge.Length - 1 &&
-               Statuser.Fremdrift.Rekkefølge[steg + 1] == to;
-    }
+    public static bool CanMoveAssignment(AssignmentProgress from, AssignmentProgress to) => NextAssignmentStep(from) == to;
 
-    public static string? NextAssignmentStep(string from)
-    {
-        var steg = Array.IndexOf(Statuser.Fremdrift.Rekkefølge, from);
-        return steg >= 0 && steg < Statuser.Fremdrift.Rekkefølge.Length - 1 ? Statuser.Fremdrift.Rekkefølge[steg + 1] : null;
-    }
-
-    public static string Label(string? status) => Statuser.Visning(status);
+    public static AssignmentProgress? NextAssignmentStep(AssignmentProgress from) =>
+        from < AssignmentProgress.Completed ? from + 1 : null;
 
     /// <summary>Sorteringsrekkefølge: akutte behov først.</summary>
-    public static int PriorityRank(string prioritet) => prioritet == Statuser.Prioritet.Akutt ? 0 : 1;
+    public static int PriorityRank(NeedPriority priority) => priority == NeedPriority.Urgent ? 0 : 1;
 }
 
 public class OperationsViewModel
@@ -93,29 +93,39 @@ public record TimelineEntry(string Label, string Actor, DateTime OccurredAtUtc);
 
 public static class WorkflowLabels
 {
-    public static string Action(string action) => action switch
+    /// <summary>Korte etiketter til tidslinjer. Faller tilbake til enum-ens egen etikett for handlinger uten kortform.</summary>
+    public static string Action(AuditAction action) => action switch
     {
-        "RessursRegistrert" => "Registrert",
-        "RessursGodkjent" => "Verifisert",
-        "RessursAvvist" => "Avvist ved verifisering",
-        "RessursEndret" => "Endret, venter på ny verifisering",
-        "RessursSlettet" => "Slettet",
-        "TilgjengelighetEndret" => "Tilgjengelighet endret",
-        "ForespørselSendt" => "Forespørsel sendt",
-        "ForespørselGodtatt" => "Godtatt av eier",
-        "ForespørselAvslått" => "Avslått av eier",
-        "ForespørselAvbrutt" => "Forespørsel avbrutt",
-        "Tildelt" => "Tildelt",
-        "FremdriftPåVei" => "På vei",
-        "FremdriftFremme" => "Fremme",
-        "FremdriftFullført" => "Fullført",
-        "BehovRegistrert" => "Behov registrert",
-        "BehovStatus" => "Behovsstatus endret",
-        "BehovPrioritet" => "Prioritet endret",
-        "HendelseOpprettet" => "Hendelse opprettet",
-        "RessurstypeOpprettet" => "Ny ressurstype",
-        "BehovstypeOpprettet" => "Ny behovstype",
-        "HendelseAvsluttet" => "Hendelse avsluttet",
-        _ => action
+        AuditAction.ResourceRegistered => "Registrert",
+        AuditAction.ResourceApproved => "Verifisert",
+        AuditAction.ResourceRejected => "Avvist ved verifisering",
+        AuditAction.ResourceChanged => "Endret, venter på ny verifisering",
+        AuditAction.ResourceDeleted => "Slettet",
+        AuditAction.AvailabilityChanged => "Tilgjengelighet endret",
+        AuditAction.RequestSent => "Forespørsel sendt",
+        AuditAction.RequestAccepted => "Godtatt av eier",
+        AuditAction.RequestDeclined => "Avslått av eier",
+        AuditAction.RequestCancelled => "Forespørsel avbrutt",
+        AuditAction.Assigned => "Tildelt",
+        AuditAction.ProgressEnRoute => "På vei",
+        AuditAction.ProgressArrived => "Fremme",
+        AuditAction.ProgressCompleted => "Fullført",
+        AuditAction.NeedRegistered => "Behov registrert",
+        AuditAction.NeedStatusChanged => "Behovsstatus endret",
+        AuditAction.NeedPriorityChanged => "Prioritet endret",
+        AuditAction.IncidentCreated => "Hendelse opprettet",
+        AuditAction.ResourceTypeCreated => "Ny ressurstype",
+        AuditAction.NeedTypeCreated => "Ny behovstype",
+        AuditAction.IncidentEnded => "Hendelse avsluttet",
+        _ => action.Label()
+    };
+
+    /// <summary>Handlingen som logges når en tildeling flytter seg til et nytt steg.</summary>
+    public static AuditAction ProgressAction(AssignmentProgress step) => step switch
+    {
+        AssignmentProgress.EnRoute => AuditAction.ProgressEnRoute,
+        AssignmentProgress.Arrived => AuditAction.ProgressArrived,
+        AssignmentProgress.Completed => AuditAction.ProgressCompleted,
+        _ => throw new ArgumentOutOfRangeException(nameof(step), step, "Steget logges ikke som fremdrift.")
     };
 }

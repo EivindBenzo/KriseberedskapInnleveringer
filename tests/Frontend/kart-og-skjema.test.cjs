@@ -103,8 +103,8 @@ function kjørKart(data, felter = {}) {
 
 test('kart.js tegner markørene og popup-teksten som serveren har laget', () => {
     const { kart, markører } = kjørKart({
-        lat: 58.1, lng: 7.9, zoom: 15, plassering: null,
-        markorer: [{ lat: 58.1, lng: 7.9, ikon: '/images/resources/car-available.svg', tittel: 'Bil', popup: '<strong>Bil</strong>', apen: true, kanForespørres: true }]
+        center: { lat: 58.1, lng: 7.9 }, zoom: 15, plassering: null,
+        markorer: [{ location: { lat: 58.1, lng: 7.9 }, ikon: '/images/resources/car-available.svg', tittel: 'Bil', popup: '<strong>Bil</strong>', apen: true, kanForespørres: true }]
     });
     assert.deepEqual([...kart.senter], [58.1, 7.9]);
     assert.equal(kart.zoom, 15);
@@ -116,7 +116,7 @@ test('kart.js tegner markørene og popup-teksten som serveren har laget', () => 
 
 test('kart.js fyller ut breddegrad og lengdegrad når man klikker i kartet i et skjema', () => {
     const { markører, elementer, klikk } = kjørKart(
-        { lat: 58, lng: 8, zoom: 12, markorer: [], plassering: { latFelt: 'latitude', lngFelt: 'longitude', lat: null, lng: null } },
+        { center: { lat: 58, lng: 8 }, zoom: 12, markorer: [], plassering: { latFelt: 'latitude', lngFelt: 'longitude', selected: null } },
         { latitude: { value: '' }, longitude: { value: '' }, needPlace: { textContent: '' } });
     klikk({ lat: 58.123456789, lng: 7.987654321 });
     assert.equal(elementer.latitude.value, '58.123457');

@@ -1,23 +1,28 @@
-using HeimevernetInnlevering1.Data;
 using HeimevernetInnlevering1.Models;
+using HeimevernetInnlevering1.Repositories;
 using HeimevernetInnlevering1.Services;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Rendering;
-using Microsoft.EntityFrameworkCore;
 
 namespace HeimevernetInnlevering1.Controllers;
 
 /// <summary>Offentlige aktører melder behov. Skjemaet har et kart der brukeren klikker inn hvor behovet er.</summary>
 [Authorize(Roles = AppRoles.OffentligAktor)]
-public class BehovController(AppDbContext db, WorkflowService workflow, IPlaceGeocoder geocoder, Stedssok stedssok) : Controller
+public class BehovController(
+    INeedRepository needs,
+    IIncidentRepository incidents,
+    IUserRepository users,
+    WorkflowService workflow,
+    IPlaceGeocoder geocoder,
+    Stedssok stedssok) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Registrer()
     {
         await FyllValgAsync();
-        var model = await NewNeedFormAsync();
+        var model = new BehovSkjemaViewModel();
+        await BindAccountContactAsync(model);
         ByggKart(model);
         return View(model);
     }
@@ -26,23 +31,9 @@ public class BehovController(AppDbContext db, WorkflowService workflow, IPlaceGe
     public async Task<IActionResult> Registrer(BehovSkjemaViewModel model)
     {
         await BindAccountContactAsync(model);
-        ModelState.Remove(nameof(model.Stedsnavn));
-        if (model.BehovstypeID == 0)
-            ModelState.AddModelError(nameof(model.BehovstypeID), "Velg en behovstype");
-        else if (model.BehovstypeID == BehovSkjemaViewModel.AnnenType)
-        {
-            // Brukeren har valgt «Annen type …» og skrevet inn en ny behovstype selv.
-            var ny = model.NyBehovstype?.Trim() ?? string.Empty;
-            if (ny.Length is < 2 or > 100 || !ny.Any(char.IsLetter))
-                ModelState.AddModelError(nameof(model.NyBehovstype), "Skriv inn behovstypen (2–100 tegn).");
-        }
-        if (!Statuser.Prioritet.Alle.Contains(model.Prioritet))
-            ModelState.AddModelError(nameof(model.Prioritet), "Velg prioritet.");
-        if (model.Frist is DateTime frist && frist < DateTime.Now.AddMinutes(-5))
-            ModelState.AddModelError(nameof(model.Frist), "Fristen kan ikke være tilbake i tid.");
-        if (PlaceGeocoder.ValidPoint(model.Breddegrad, model.Lengdegrad))
-            model.Stedsnavn = await geocoder.ReverseAsync(model.Breddegrad!.Value, model.Lengdegrad!.Value,
-                HttpContext?.RequestAborted ?? default);
+        // Stedsnavnet kommer fra serveren, ikke fra nettleseren.
+        if (model.Location is { IsValid: true } point)
+            model.Stedsnavn = await geocoder.ReverseAsync(point, HttpContext.RequestAborted);
 
         if (ModelState.IsValid)
         {
@@ -68,44 +59,32 @@ public class BehovController(AppDbContext db, WorkflowService workflow, IPlaceGe
     /// </summary>
     private void ByggKart(BehovSkjemaViewModel model)
     {
-        var harPunkt = PlaceGeocoder.ValidPoint(model.Breddegrad, model.Lengdegrad);
-        var senter = harPunkt
-            ? new KartVisning(model.Breddegrad!.Value, model.Lengdegrad!.Value, 13)
-            : new KartVisning(60.7945, 11.0680, 8);
-        ViewBag.Kart = senter with
-        {
-            Plassering = new KartPlassering("needLat", "needLng", "needPlace",
-                harPunkt ? model.Breddegrad : null, harPunkt ? model.Lengdegrad : null)
-        };
+        var selected = model.Location is { IsValid: true } point ? point : (Coordinate?)null;
+        var view = selected is { } chosen
+            ? new KartVisning(chosen, KartVisning.SelectedPointZoom)
+            : new KartVisning(KartVisning.InnlandetCenter, KartVisning.RegionZoom);
+        ViewBag.Kart = view with { Plassering = new KartPlassering("needLat", "needLng", "needPlace", selected) };
     }
 
     [HttpGet]
     public async Task<IActionResult> Sok(string? q)
     {
         var treff = await stedssok.SøkAsync(q, HttpContext.RequestAborted);
-        return Json(treff.Select(t => new { t.Lat, t.Lng, t.Label }));
+        return Json(treff.Select(t => new { Lat = t.Location.Latitude, Lng = t.Location.Longitude, t.Label }));
     }
 
     private async Task FyllValgAsync()
     {
-        ViewBag.Behovstyper = await db.Behovstyper.AsNoTracking().OrderBy(t => t.BehovstypeID).ToListAsync();
-        ViewBag.Hendelser = new SelectList(await db.Hendelser.AsNoTracking()
-                .Where(h => h.Status == Statuser.Hendelse.Aktiv).OrderByDescending(h => h.Starttidspunkt).ToListAsync(),
+        ViewBag.Behovstyper = await needs.ListTypesAsync();
+        ViewBag.Hendelser = new SelectList(await incidents.ListActiveAsync(),
             nameof(Hendelse.HendelseID), nameof(Hendelse.Navn));
-    }
-
-    private async Task<BehovSkjemaViewModel> NewNeedFormAsync()
-    {
-        var model = new BehovSkjemaViewModel();
-        await BindAccountContactAsync(model);
-        return model;
     }
 
     private async Task BindAccountContactAsync(BehovSkjemaViewModel model)
     {
         var actorId = ResourcePermissions.BrukerId(User);
         if (actorId is null) return;
-        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(current => current.Id == actorId);
+        var user = await users.FindAsync(actorId.Value);
         if (user is null) return;
         model.Kontaktperson = user.FulltNavn;
         model.Kontakttelefon = user.PhoneNumber ?? string.Empty;

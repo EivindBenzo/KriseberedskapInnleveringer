@@ -198,7 +198,7 @@ docker compose -p heimevernet-test --profile integration run --build --rm mariad
 docker compose -p heimevernet-test down -v
 ```
 
-Resultat 24. november 2026: **74 av 74** integrasjonstester og **19 av 19** frontend-tester bestått.
+Siste fullstendige testkjøring før kodekvalitetsrefaktoreringen (24. november 2026): 74 integrasjonstester og 19 frontend-tester bestått. Etter refaktoreringen (repositories, enums, `Coordinate`, delvisvisning for kartpanelet, oversikt per rolle) er testprosjektet kompilert og oppdatert, men **kjøringen må gjentas** (`dotnet test` mot MariaDB og `node --test tests/Frontend/*.test.cjs`) og resultatet skrives inn her. Vi oppgir ikke nye tall før de er målt.
 
 | Testfil | Hva testes |
 | --- | --- |
@@ -224,9 +224,12 @@ Eksempler på tester:
 - **KartOgTemaTests:** Inneholder tester av kartikoner og temafunksjonalitet.
 - **DatabaseProviderConfigurationTests:** Kontrollerer databasekonfigurasjon og håndtering av ulike oppsett.
 
-Enhetstestene ligger i samme testprosjekt som integrasjonstestene (`MariaDbIntegrationTests`). Noen tester kontrollerer enkeltfunksjoner isolert, mens andre tester samspillet mellom flere komponenter.
+Testprosjektet (`MariaDbIntegrationTests`) inneholder to typer tester:
 
-Ved siste dokumenterte testkjøring 4. november 2026 bestod alle 68 testene i testprosjektet. Dette inkluderer både enhetstester og integrasjonstester.
+- **Ekte enhetstester (uten database):** `DomainUnitTests` (avstand/haversine og parsing i `Coordinate`, stabile enum-verdier, tilgjengelighetsperiode), `ResourceAuthorizationTests`, deler av `DatabaseProviderConfigurationTests` og geokodertestene med simulerte HTTP-svar.
+- **Integrasjonstester (mot MariaDB):** `ErModellTests`, `WorkflowTests`, `SeedingOgRegistreringTests`, `BrukerAdminTests` og `KartOgTemaTests`, som bruker en egen testdatabase.
+
+Antall bestått/feilet i en gitt kjøring skal dokumenteres etter at testene er kjørt på nytt (se over).
 
 Enhetstestingen bidrar til å sikre at sentrale funksjoner fungerer som forventet, og gjør det enklere å oppdage feil ved videreutvikling.
 
@@ -264,6 +267,16 @@ Planlagt protokoll med medstudenter. Bruk demokontoene og ikke forklar fremgangs
 5. Gjenta oppgave 1 på mobil eller smal skjerm.
 
 Noter for hver oppgave om den ble fullført, tidsbruk, hvor deltakeren nølte og hvilke feil som ble gjort. *Resultatene fylles inn av gruppen når testen er gjennomført.*
+
+## Arkitektur etter kodekvalitetsrefaktoreringen
+
+- **Enums** (`Models/Enums.cs`) erstatter tekststatuser. Databasen lagrer fortsatt de samme tekstverdiene via `DbValueConverter`, så ingen migrering trengs.
+- **`Coordinate`** (`Models/Coordinate.cs`) er én felles struct for breddegrad/lengdegrad, med haversine-avstand.
+- **Repositories** (`Repositories/*`) samler databasespørringer for oversikt, hendelser, ressurser, behov og brukere. Transaksjonene ligger fortsatt i `WorkflowService`.
+- **Oversikt per rolle** (`Services/Overview/*`) har én byggeklasse per rolle, med egne delvisvisninger (`Views/Account/_Overview*.cshtml`).
+- **Kartpanel** lages av `Views/Shared/_MapPanel.cshtml`, ikke HTML i kontrolleren.
+- Valideringsattributter og `ModelState.IsValid` brukes i kontrollerne. Stedssøk bruker datasettet i `wwwroot/data/norway-localities`.
+- Modeller som ikke endres etter opprettelse bruker `init`. Entiteter som `WorkflowService` oppdaterer (f.eks. `Ressurs.Status`, `ReservertAntall`) beholder `set`.
 
 ## Dokumentasjon i koden
 

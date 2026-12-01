@@ -12,21 +12,23 @@ namespace HeimevernetInnlevering1.Controllers;
 public sealed class SearchController(AppDbContext db) : Controller
 {
     private const int ResultLimit = 12;
+    /// <summary>Korteste og lengste søketekst som godtas.</summary>
+    private const int MinQueryLength = 2, MaxQueryLength = 100;
 
     [HttpGet]
     public async Task<IActionResult> Index(string? q)
     {
         var query = (q ?? string.Empty).Trim();
-        if (query.Length is > 0 and < 2)
+        if (query.Length > 0 && query.Length < MinQueryLength)
         {
             ModelState.AddModelError(nameof(q), "Skriv minst to tegn for å søke.");
             return View(new OperationalSearchViewModel { Query = query });
         }
 
-        if (query.Length > 100)
+        if (query.Length > MaxQueryLength)
         {
-            ModelState.AddModelError(nameof(q), "Søket kan ikke være lengre enn 100 tegn.");
-            return View(new OperationalSearchViewModel { Query = query[..100] });
+            ModelState.AddModelError(nameof(q), $"Søket kan ikke være lengre enn {MaxQueryLength} tegn.");
+            return View(new OperationalSearchViewModel { Query = query[..MaxQueryLength] });
         }
 
         if (query.Length == 0)
@@ -48,13 +50,13 @@ public sealed class SearchController(AppDbContext db) : Controller
                         || EF.Functions.Like(r.Stedsnavn, term)
                         || (r.Beskrivelse != null && EF.Functions.Like(r.Beskrivelse, term))
                         || EF.Functions.Like(r.Ressurstype!.Navn, term)))
-                .OrderBy(r => r.Status == Statuser.Ressurs.Tilgjengelig ? 0 : 1)
+                .OrderBy(r => r.Status == ResourceStatus.Available ? 0 : 1)
                 .ThenBy(r => r.Navn)
                 .Take(ResultLimit)
                 .ToListAsync();
 
             results.AddRange(resources.Select(r => new OperationalSearchResult(
-                "Ressurs", r.Navn, $"{r.Ressurstype!.Navn} · {r.Stedsnavn}", Statuser.Visning(r.Status),
+                "Ressurs", r.Navn, $"{r.Ressurstype!.Navn} · {r.Stedsnavn}", r.Status.Label(),
                 Url.Action("Map", "Home", new { focus = r.RessursID })!)));
         }
 
@@ -66,13 +68,13 @@ public sealed class SearchController(AppDbContext db) : Controller
                     && (EF.Functions.Like(b.Stedsnavn, term)
                         || EF.Functions.Like(b.Beskrivelse, term)
                         || EF.Functions.Like(b.Behovstype!.Navn, term)))
-                .OrderByDescending(b => b.Prioritet == Statuser.Prioritet.Akutt)
+                .OrderByDescending(b => b.Prioritet == NeedPriority.Urgent)
                 .ThenByDescending(b => b.Registrert)
                 .Take(ResultLimit)
                 .ToListAsync();
 
             results.AddRange(needs.Select(b => new OperationalSearchResult(
-                "Behov", b.Behovstype!.Navn, $"{b.Stedsnavn} · {b.Beskrivelse}", Statuser.Visning(b.Status),
+                "Behov", b.Behovstype!.Navn, $"{b.Stedsnavn} · {b.Beskrivelse}", b.Status.Label(),
                 Url.Action("Dashboard", "Home") + "#behov-" + b.BehovID)));
         }
 

@@ -1,4 +1,4 @@
-using System.ComponentModel.DataAnnotations;
+﻿using System.ComponentModel.DataAnnotations;
 
 namespace HeimevernetInnlevering1.Models;
 
@@ -54,45 +54,100 @@ public class RegisterViewModel
 public record AdminUserViewModel(int Id, string Navn, string Email, string? Organisasjon, string? Role, bool Active = true, DateTime? LastActive = null,
     string Fornavn = "", string Etternavn = "", string? Telefon = null, bool Deaktivert = false, bool HarData = false);
 
-public record ProfilKontakt(int Id, string Navn, string Rolle, string? Organisasjon, string Epost, string? Telefon);
+/// <summary>A person in the contact list on the profile page.</summary>
+public record ProfileContact(int Id, string Name, string Role, string? Organisation, string Email, string? Phone);
 
-public record OvStat(string Label, int Value, string Ikon, string? Merke = null, string? Url = null);
+/// <summary>A number in the "key figures" list on the profile page.</summary>
+public record ProfileStat(string Label, int Value);
 
-public class OvRad
+/// <summary>A quick link on the profile page.</summary>
+public record ProfileShortcut(string Label, string Description, string Controller, string Action);
+
+/// <summary>One entry in the user's recent activity.</summary>
+public record ProfileActivity(AuditAction Action, string? Detail, DateTime Time);
+
+/// <summary>A key figure at the top of the role overview.</summary>
+/// <param name="IconKey">Name of the icon the view should draw.</param>
+/// <param name="Badge">Optional small highlight shown next to the value (e.g. "3 ulest").</param>
+/// <param name="Url">Where the figure links to.</param>
+public record OverviewStat(string Label, int Value, string IconKey, string? Badge = null, string? Url = null);
+
+/// <summary>One line in a list on the overview: an incident, a need, a request, a resource or an audit entry.</summary>
+public class OverviewRow
 {
-    public string Tittel { get; init; } = "";
-    public string Under { get; init; } = "";
-    public string? Tekst { get; init; }
-    public string? Chip { get; init; }
-    public string? ChipK { get; init; }
-    public string? Chip2 { get; init; }
-    public string? Chip2K { get; init; }
-    public DateTime? Tid { get; init; }
-    public string? Knapp { get; init; }
+    public string Title { get; init; } = "";
+    public string Subtitle { get; init; } = "";
+    public string? Detail { get; init; }
+    /// <summary>Primary badge text (e.g. priority).</summary>
+    public string? Badge { get; init; }
+    public string? BadgeClass { get; init; }
+    /// <summary>Secondary badge text (e.g. status).</summary>
+    public string? StatusBadge { get; init; }
+    public string? StatusBadgeClass { get; init; }
+    public DateTime? Time { get; init; }
+    public string? ActionLabel { get; init; }
     public string Url { get; init; } = "#";
-    public string Ikon { get; init; } = "";
+    /// <summary>Text the view maps to an icon (usually a resource or need type name).</summary>
+    public string IconKey { get; init; } = "";
 }
 
-public class OversiktModel
+/// <summary>Number of resources of one type owned by a provider.</summary>
+public record ResourceTypeSummary(string TypeName, int Total, int Available);
+
+/// <summary>A checklist item for dispatch.</summary>
+public record ChecklistItem(string Text, bool IsDone);
+
+/// <summary>Overview for crisis leadership: main incident, uncovered needs and resource picture.</summary>
+public class LeadershipOverview
 {
-    public List<OvStat> Stats { get; } = [];
-    public OvRad? Hoved { get; set; }
-    public int HovedBehov { get; set; }
-    public List<OvRad> A { get; } = [];
-    public List<OvRad> B { get; } = [];
-    public List<OvRad> C { get; } = [];
-    public List<OvRad> Hendelser { get; } = [];
-    public List<OvRad> Aktivitet { get; } = [];
-    public List<OvRad> Leveranser { get; } = [];
-    public List<(string Navn, int Totalt, int Tilgjengelig)> Typer { get; } = [];
-    public List<(string Tekst, bool Ferdig)> Oppgaver { get; } = [];
-    public int AntA { get; set; }
-    public int AntB { get; set; }
-    public int AntC { get; set; }
-    public int ResTilgjengelig { get; set; }
-    public int ResAktive { get; set; }
-    public int ResVenter { get; set; }
-    public int Utnyttelse { get; set; }
+    public OverviewRow? MainIncident { get; init; }
+    public int MainIncidentNeedCount { get; init; }
+    public IReadOnlyList<OverviewRow> UncoveredNeeds { get; init; } = [];
+    public int AvailableResources { get; init; }
+    public int ActiveAssignments { get; init; }
+    public int PendingRequests { get; init; }
+    /// <summary>Share of the total resource stock that is reserved, 0-100.</summary>
+    public int UtilizationPercent { get; init; }
+}
+
+/// <summary>Overview for the dispatch team: what must be handled now.</summary>
+public class DispatchOverview
+{
+    public IReadOnlyList<OverviewRow> UrgentNeeds { get; init; } = [];
+    public IReadOnlyList<OverviewRow> AcceptedResponses { get; init; } = [];
+    public IReadOnlyList<OverviewRow> PendingVerifications { get; init; } = [];
+    public int UrgentNeedCount { get; init; }
+    public int AcceptedResponseCount { get; init; }
+    public int PendingVerificationCount { get; init; }
+    public IReadOnlyList<ChecklistItem> Checklist { get; init; } = [];
+}
+
+/// <summary>Overview for resource providers: own resources, incoming requests and deliveries.</summary>
+public class ProviderOverview
+{
+    public IReadOnlyList<OverviewRow> ActionItems { get; init; } = [];
+    public IReadOnlyList<ResourceTypeSummary> ResourceTypes { get; init; } = [];
+    public int ActiveDeliveryCount { get; init; }
+    public IReadOnlyList<OverviewRow> Deliveries { get; init; } = [];
+}
+
+/// <summary>Overview for public actors: their own reported needs.</summary>
+public class PublicActorOverview
+{
+    public IReadOnlyList<OverviewRow> MyNeeds { get; init; } = [];
+}
+
+/// <summary>The role overview shown on the profile page. Only the object for the user's primary role is set.</summary>
+public class OverviewModel
+{
+    public IReadOnlyList<OverviewStat> Stats { get; init; } = [];
+    /// <summary>Pinned or active incidents the user follows.</summary>
+    public IReadOnlyList<OverviewRow> Incidents { get; init; } = [];
+    public IReadOnlyList<OverviewRow> RecentActivity { get; init; } = [];
+    public LeadershipOverview? Leadership { get; init; }
+    public DispatchOverview? Dispatch { get; init; }
+    public ProviderOverview? Provider { get; init; }
+    public PublicActorOverview? PublicActor { get; init; }
 }
 
 public class ProfileViewModel
@@ -105,14 +160,14 @@ public class ProfileViewModel
     public string LastName { get; init; } = string.Empty;
     public bool HasAvatar { get; init; }
     public IReadOnlyList<string> Roles { get; init; } = [];
-    public List<(string Label, string Description, string Controller, string Action)> Shortcuts { get; } = [];
-    public List<(string Label, int Value)> Stats { get; } = [];
-    public List<ProfilKontakt> Kontakter { get; } = [];
-    public OversiktModel Ov { get; } = new();
-    public string Ansvar { get; init; } = string.Empty;
-    public string Vakt { get; init; } = "pa";
-    public Dictionary<string, bool> Varselvalg { get; init; } = [];
-    public List<(string Handling, string Detalj, DateTime Tid)> Aktivitet { get; } = [];
+    public IReadOnlyList<ProfileShortcut> Shortcuts { get; init; } = [];
+    public IReadOnlyList<ProfileStat> Stats { get; init; } = [];
+    public IReadOnlyList<ProfileContact> Contacts { get; init; } = [];
+    public OverviewModel Overview { get; init; } = new();
+    public string Responsibility { get; init; } = string.Empty;
+    public string ShiftStatus { get; init; } = "pa";
+    public Dictionary<string, bool> NotificationChoices { get; init; } = [];
+    public IReadOnlyList<ProfileActivity> Activity { get; init; } = [];
 
     public string Initials => string.Concat(Name.Split(' ', StringSplitOptions.RemoveEmptyEntries)
         .Where(part => char.IsLetter(part[0])).Select(part => char.ToUpperInvariant(part[0])).Take(2)) is { Length: > 0 } initials

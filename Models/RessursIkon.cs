@@ -45,7 +45,8 @@ public static class RessursIkon
     public static string Sti(string? type, ResourceOperationalStatus? status = null)
     {
         var fil = Fil(type);
-        if (status?.Lifecycle == Statuser.Ressurs.Tilgjengelig)
+        // Grønt symbol bare når ressursen faktisk kan forespørres (status, godkjenning og datoer), ikke bare når statusen er «Tilgjengelig».
+        if (status?.IsEligible == true)
             fil += "-available";
         return $"~/images/resources/{fil}.svg";
     }

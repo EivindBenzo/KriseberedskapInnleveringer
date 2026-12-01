@@ -7,7 +7,7 @@ namespace HeimevernetInnlevering1.Data;
 /// <summary>Flere ressurser og behov fra ulike aktører, spredt over Norge og i ulike faser. Kjøres én gang.</summary>
 public static class DemoDataExtras
 {
-    private const string ExtraMarker = "DemodataUtvidelse1";
+    private const AuditAction ExtraMarker = AuditAction.DemoDataExtension1;
 
     public static async Task EnsureAsync(AppDbContext db, UserManager<Bruker> users, int dispatchId)
     {
@@ -57,7 +57,7 @@ public static class DemoDataExtras
         foreach (var r in resourceRows)
         {
             var owner = await User(r.Eier);
-            var status = rIndex % 6 == 5 ? Statuser.Ressurs.VenterPåVerifisering : Statuser.Ressurs.Tilgjengelig;
+            var status = rIndex % 6 == 5 ? ResourceStatus.PendingVerification : ResourceStatus.Available;
             resources.Add(new Ressurs
             {
                 Navn = r.Navn, RessurstypeID = Type(r.Type), Stedsnavn = r.Sted, Breddegrad = r.Lat, Lengdegrad = r.Lng,
@@ -70,27 +70,27 @@ public static class DemoDataExtras
         }
         db.Ressurser.AddRange(resources);
         await db.SaveChangesAsync();
-        foreach (var res in resources.Where(r => r.Status == Statuser.Ressurs.Tilgjengelig))
+        foreach (var res in resources.Where(r =>         r.Status == ResourceStatus.Available))
             db.Verifiseringer.Add(new Verifisering
             {
                 RessursID = res.RessursID, VerifisertAvID = dispatchId, Tidspunkt = res.Registrert.AddHours(1),
-                Resultat = Statuser.Resultat.Godkjent
+                        Resultat = VerificationResult.Approved
             });
 
-        var needRows = new (string Aktor, string Type, string Tekst, string Sted, decimal Lat, decimal Lng, string Prio, int Antall, int Timer, string Hendelse)[]
+        var needRows = new (string Aktor, string Type, string Tekst, string Sted, decimal Lat, decimal Lng, NeedPriority Prio, int Antall, int Timer, string Hendelse)[]
         {
-            ("bergen@gmail.com", "Strøm", "Strømbrudd på sykehjem etter jordras. Trenger nødstrøm.", "Bergen", 60.3913m, 5.3221m, Statuser.Prioritet.Akutt, 1, 3, ""),
-            ("tromso@gmail.com", "Mannskap", "Helsepersonell til midlertidig mottak for evakuerte.", "Tromsø", 69.6492m, 18.9553m, Statuser.Prioritet.Akutt, 4, 4, ""),
-            ("trondheim@gmail.com", "Transport", "Evakuering av beboere fra rasutsatt område.", "Trondheim", 63.4305m, 10.3951m, Statuser.Prioritet.Akutt, 1, 5, ""),
-            ("stavanger@gmail.com", "Utstyr", "Sandsekker til beskyttelse mot stormflo.", "Stavanger", 58.9700m, 5.7331m, Statuser.Prioritet.Planlagt, 300, 9, ""),
-            ("offentlig@gmail.com", "Graving og rydding", "Rydding av vei etter snøskred.", "Fauske", 67.2580m, 15.3920m, Statuser.Prioritet.Akutt, 1, 7, ""),
-            ("bergen@gmail.com", "Søk og overvåking", "Kartlegging av rasområde med drone.", "Bergen", 60.4100m, 5.3500m, Statuser.Prioritet.Planlagt, 1, 12, ""),
-            ("tromso@gmail.com", "Utstyr", "Varme og tepper til isolert bygd.", "Kirkenes", 69.7271m, 30.0458m, Statuser.Prioritet.Planlagt, 50, 14, ""),
-            ("trondheim@gmail.com", "Strøm", "Reservestrøm til vannverk.", "Trondheim", 63.4200m, 10.4100m, Statuser.Prioritet.Planlagt, 1, 20, ""),
-            ("stavanger@gmail.com", "Mannskap", "Brannmannskap til skogbrann.", "Lærdal", 61.0987m, 7.4777m, Statuser.Prioritet.Akutt, 6, 2, "brann"),
-            ("offentlig@gmail.com", "Utstyr", "Pumper til lensing av kjellere.", "Hamar", 60.7945m, 11.0680m, Statuser.Prioritet.Planlagt, 3, 10, "flom"),
-            ("bergen@gmail.com", "Utstyr", "Drikkevann til evakuerte.", "Sogndal", 61.2296m, 7.1004m, Statuser.Prioritet.Akutt, 200, 1, "brann"),
-            ("tromso@gmail.com", "Transport", "Transport av utstyr til Alta.", "Alta", 69.9689m, 23.2716m, Statuser.Prioritet.Planlagt, 1, 18, "")
+            ("bergen@gmail.com", "Strøm", "Strømbrudd på sykehjem etter jordras. Trenger nødstrøm.", "Bergen", 60.3913m, 5.3221m, NeedPriority.Urgent, 1, 3, ""),
+            ("tromso@gmail.com", "Mannskap", "Helsepersonell til midlertidig mottak for evakuerte.", "Tromsø", 69.6492m, 18.9553m, NeedPriority.Urgent, 4, 4, ""),
+            ("trondheim@gmail.com", "Transport", "Evakuering av beboere fra rasutsatt område.", "Trondheim", 63.4305m, 10.3951m, NeedPriority.Urgent, 1, 5, ""),
+            ("stavanger@gmail.com", "Utstyr", "Sandsekker til beskyttelse mot stormflo.", "Stavanger", 58.9700m, 5.7331m, NeedPriority.Planned, 300, 9, ""),
+            ("offentlig@gmail.com", "Graving og rydding", "Rydding av vei etter snøskred.", "Fauske", 67.2580m, 15.3920m, NeedPriority.Urgent, 1, 7, ""),
+            ("bergen@gmail.com", "Søk og overvåking", "Kartlegging av rasområde med drone.", "Bergen", 60.4100m, 5.3500m, NeedPriority.Planned, 1, 12, ""),
+            ("tromso@gmail.com", "Utstyr", "Varme og tepper til isolert bygd.", "Kirkenes", 69.7271m, 30.0458m, NeedPriority.Planned, 50, 14, ""),
+            ("trondheim@gmail.com", "Strøm", "Reservestrøm til vannverk.", "Trondheim", 63.4200m, 10.4100m, NeedPriority.Planned, 1, 20, ""),
+            ("stavanger@gmail.com", "Mannskap", "Brannmannskap til skogbrann.", "Lærdal", 61.0987m, 7.4777m, NeedPriority.Urgent, 6, 2, "brann"),
+            ("offentlig@gmail.com", "Utstyr", "Pumper til lensing av kjellere.", "Hamar", 60.7945m, 11.0680m, NeedPriority.Planned, 3, 10, "flom"),
+            ("bergen@gmail.com", "Utstyr", "Drikkevann til evakuerte.", "Sogndal", 61.2296m, 7.1004m, NeedPriority.Urgent, 200, 1, "brann"),
+            ("tromso@gmail.com", "Transport", "Transport av utstyr til Alta.", "Alta", 69.9689m, 23.2716m, NeedPriority.Planned, 1, 18, "")
         };
 
         var needs = new List<Behov>();
@@ -100,7 +100,7 @@ public static class DemoDataExtras
             needs.Add(new Behov
             {
                 BehovstypeID = Behovstype(n.Type), RegistrertAvID = actor.Id, Beskrivelse = n.Tekst, Stedsnavn = n.Sted,
-                Breddegrad = n.Lat, Lengdegrad = n.Lng, Prioritet = n.Prio, Status = Statuser.Behov.Ny, Antall = n.Antall,
+                Breddegrad = n.Lat, Lengdegrad = n.Lng, Prioritet = n.Prio, Status = NeedStatus.New, Antall = n.Antall,
                 Frist = now.AddHours(24 - n.Timer), Kontaktperson = $"{actor.Fornavn} {actor.Etternavn}",
                 Kontakttelefon = actor.PhoneNumber ?? "40000000", Registrert = now.AddHours(-n.Timer),
                 HendelseID = n.Hendelse == "brann" ? skogbrann?.HendelseID : n.Hendelse == "flom" ? flom?.HendelseID : null
@@ -110,40 +110,40 @@ public static class DemoDataExtras
         await db.SaveChangesAsync();
 
         // (behov, ressurs, fremdrift; null = forespørsel venter på svar)
-        var links = new (int Need, int Res, string? Steg, decimal Antall)[]
+        var links = new (int Need, int Res,         AssignmentProgress? Steg, decimal Antall)[]
         {
-            (0, 10, Statuser.Fremdrift.PåVei, 1), (1, 16, Statuser.Fremdrift.Fremme, 4), (2, 1, Statuser.Fremdrift.Bekreftet, 1),
-            (4, 6, null, 1), (8, 14, Statuser.Fremdrift.PåVei, 6), (9, 22, Statuser.Fremdrift.Bekreftet, 3),
-            (10, 18, null, 200), (3, 19, Statuser.Fremdrift.PåVei, 300)
+                    (0, 10, AssignmentProgress.EnRoute, 1), (1, 16, AssignmentProgress.Arrived, 4), (2, 1, AssignmentProgress.Confirmed, 1),
+                    (4, 6, null, 1), (8, 14, AssignmentProgress.EnRoute, 6), (9, 22, AssignmentProgress.Confirmed, 3),
+                    (10, 18, null, 200), (3, 19, AssignmentProgress.EnRoute, 300)
         };
         foreach (var (need, res, steg, antall) in links)
         {
             var resource = resources[res];
             var behov = needs[need];
-            if (resource.Status != Statuser.Ressurs.Tilgjengelig)
+            if (resource.Status != ResourceStatus.Available)
             {
-                resource.Status = Statuser.Ressurs.Tilgjengelig;
+                resource.Status = ResourceStatus.Available;
                 db.Verifiseringer.Add(new Verifisering
                 {
                     RessursID = resource.RessursID, VerifisertAvID = dispatchId, Tidspunkt = now.AddHours(-2),
-                    Resultat = Statuser.Resultat.Godkjent
+                    Resultat = VerificationResult.Approved
                 });
             }
             var request = new Forespørsel
             {
                 BehovID = behov.BehovID, RessursID = resource.RessursID, SendtAvID = dispatchId, Antall = antall,
-                Sendt = now.AddHours(-2), Svar = steg is null ? Statuser.Svar.Venter : Statuser.Svar.Godtatt,
+                Sendt = now.AddHours(-2), Svar = steg is null ? RequestResponse.Pending : RequestResponse.Accepted,
                 Svart = steg is null ? null : now.AddHours(-1.5)
             };
             db.Forespørsler.Add(request);
             await db.SaveChangesAsync();
             resource.ReservertAntall = antall;
-            resource.Status = steg is null ? Statuser.Ressurs.Forespurt : Statuser.Ressurs.Tildelt;
-            behov.Status = steg is null ? Statuser.Behov.Vurderes : Statuser.Behov.Tildelt;
+            resource.Status = steg is null ?             ResourceStatus.Requested : ResourceStatus.Assigned;
+                        behov.Status = steg is null ? NeedStatus.UnderReview : NeedStatus.Assigned;
             if (steg is not null)
                 db.Tildelinger.Add(new Tildeling
                 {
-                    ForespørselID = request.ForespørselID, Tildelt = now.AddHours(-1.2), Fremdrift = steg,
+                    ForespørselID = request.ForespørselID, Tildelt = now.AddHours(-1.2), Fremdrift = steg.Value,
                     SistOppdatert = now.AddMinutes(-30), ForventetFremme = now.AddHours(2),
                     Mottakskontakt = behov.Kontaktperson
                 });
@@ -152,13 +152,13 @@ public static class DemoDataExtras
         foreach (var behov in needs)
             db.Hendelseslogg.Add(new Hendelseslogg
             {
-                UtførtAvID = behov.RegistrertAvID, Handling = "BehovRegistrert", Begrunnelse = behov.Beskrivelse,
+                UtførtAvID = behov.RegistrertAvID, Handling = AuditAction.NeedRegistered, Begrunnelse = behov.Beskrivelse,
                 Tidspunkt = behov.Registrert, BehovID = behov.BehovID, HendelseID = behov.HendelseID
             });
         foreach (var res in resources)
             db.Hendelseslogg.Add(new Hendelseslogg
             {
-                UtførtAvID = res.EierID, Handling = "RessursRegistrert", Begrunnelse = res.Navn,
+                UtførtAvID = res.EierID, Handling = AuditAction.ResourceRegistered, Begrunnelse = res.Navn,
                 Tidspunkt = res.Registrert, RessursID = res.RessursID
             });
         db.Hendelseslogg.Add(new Hendelseslogg

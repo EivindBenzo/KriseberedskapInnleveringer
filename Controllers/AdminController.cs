@@ -1,4 +1,5 @@
 using HeimevernetInnlevering1.Models;
+using HeimevernetInnlevering1.Repositories;
 using HeimevernetInnlevering1.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -8,13 +9,13 @@ using Microsoft.EntityFrameworkCore;
 namespace HeimevernetInnlevering1.Controllers;
 
 [Authorize(Roles = AppRoles.Kriseledelse)]
-public class AdminController(UserManager<Bruker> users, HeimevernetInnlevering1.Data.AppDbContext db, BrukerAdminService admin) : Controller
+public class AdminController(UserManager<Bruker> users, IAdminRepository adminRepository, BrukerAdminService admin) : Controller
 {
     [HttpGet]
     public async Task<IActionResult> Index()
     {
         var accounts = await users.Users.OrderBy(user => user.Email).ToListAsync();
-        var siste = await db.Hendelseslogg.GroupBy(l => l.UtførtAvID).Select(g => new { g.Key, T = g.Max(l => l.Tidspunkt) }).ToDictionaryAsync(x => x.Key, x => x.T);
+        var siste = await adminRepository.GetLastAuditActivityByUserAsync();
         var medData = await admin.BrukereMedDataAsync();
         var model = new List<AdminUserViewModel>();
         foreach (var user in accounts)

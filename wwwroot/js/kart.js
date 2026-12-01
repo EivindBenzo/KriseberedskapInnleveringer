@@ -5,7 +5,7 @@
     const data = JSON.parse(document.getElementById('kartdata').textContent);
     // Kartet kan flyttes fritt. Kartverkets topografiske kart er svært detaljert i Norge, og et vanlig gatekart
     // ligger under, slik at man også ser noe når man zoomer ut eller flytter seg utenfor Kartverkets dekning.
-    const kart = L.map('map', { minZoom: 3, worldCopyJump: true, zoomSnap: 0.5 }).setView([data.lat, data.lng], data.zoom);
+    const kart = L.map('map', { minZoom: 3, worldCopyJump: true, zoomSnap: 0.5 }).setView([data.center.lat, data.center.lng], data.zoom);
     window.kartInstans = kart;
     const tomRute = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
     const gatekart = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -29,7 +29,7 @@
     let brukerPosisjon = null;
     let brukerMarkor = null;
     const harBestemtSted = !!data.melding || data.markorer.some(function (m) { return m.apen; }) ||
-        (data.plassering && data.plassering.lat != null) || /[?&]sted=/.test(window.location.search);
+        (data.plassering && data.plassering.selected) || /[?&]sted=/.test(window.location.search);
     function visBrukerPosisjon(pos, flytt) {
         brukerPosisjon = L.latLng(pos.coords.latitude, pos.coords.longitude);
         if (brukerMarkor) brukerMarkor.setLatLng(brukerPosisjon);
@@ -246,7 +246,7 @@
             html: '<span class="' + klasser + '"><i style="--pin-icon:url(\'' + m.ikon + '\')"></i><b>' + merke + '</b></span>',
             iconSize: [48, 48], iconAnchor: [24, 24], popupAnchor: [0, -22]
         });
-        const markor = L.marker([m.lat, m.lng], { icon: symbol, title: m.tittel, alt: m.tittel, akutt: !!m.akutt, zIndexOffset: m.hendelse ? 1500 : (m.akutt ? 1000 : 0) });
+        const markor = L.marker([m.location.lat, m.location.lng], { icon: symbol, title: m.tittel, alt: m.tittel, akutt: !!m.akutt, zIndexOffset: m.hendelse ? 1500 : (m.akutt ? 1000 : 0) });
         markor.kartdata = m;
         if (panel) markor.on('click', function () { visPanel(m, markor); });
         else markor.bindPopup(m.popup, { className: 'map-popup', minWidth: 250, maxWidth: 290 });
@@ -275,7 +275,7 @@
     // «Meld behov» bruker det samme kartdatasettet som ressursregistrering, men har ingen dialog eller
     // bekreftelseslinje. Her skal hvert klikk velge punktet direkte.
     if (!form) {
-        let needMarker = p.lat != null ? L.marker([p.lat, p.lng]).addTo(kart) : null;
+        let needMarker = p.selected ? L.marker([p.selected.lat, p.selected.lng]).addTo(kart) : null;
         kart.getContainer().classList.add('placement-active');
         const settPunkt = function (latlng) {
             if (needMarker) needMarker.setLatLng(latlng);
@@ -290,9 +290,9 @@
         return;
     }
 
-    let valgt = p.lat != null ? L.marker([p.lat, p.lng]).addTo(kart) : null;
-    let placementConfirmed = p.lat != null;
-    let placementEnabled = p.lat != null;
+    let valgt = p.selected ? L.marker([p.selected.lat, p.selected.lng]).addTo(kart) : null;
+    let placementConfirmed = !!p.selected;
+    let placementEnabled = !!p.selected;
 
     kart.getContainer().classList.add('placement-active');
     closeWhenBackdropClicked(dialog);
@@ -308,7 +308,7 @@
         set('pcLat', latlng.lat.toFixed(5)); set('pcLng', latlng.lng.toFixed(5));
     }
 
-    if (p.lat != null) showConfirmation({ lat: p.lat, lng: p.lng });
+    if (p.selected) showConfirmation({ lat: p.selected.lat, lng: p.selected.lng });
 
     if (choosePlacement) {
         choosePlacement.addEventListener('click', function () {

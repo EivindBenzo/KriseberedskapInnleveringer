@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using HeimevernetInnlevering1.Models;
+using HeimevernetInnlevering1.Repositories;
+using HeimevernetInnlevering1.Services.Overview;
 
 if (args.Any(arg => arg.StartsWith("--promote-admin", StringComparison.Ordinal)))
 {
@@ -20,6 +22,14 @@ builder.Services.AddScoped<WorkflowService>();
 builder.Services.AddScoped<DashboardService>();
 builder.Services.AddScoped<ShellService>();
 builder.Services.AddScoped<BrukerAdminService>();
+builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.IIncidentRepository, HeimevernetInnlevering1.Repositories.IncidentRepository>();
+builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.IResourceRepository, HeimevernetInnlevering1.Repositories.ResourceRepository>();
+builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.INeedRepository, HeimevernetInnlevering1.Repositories.NeedRepository>();
+builder.Services.AddScoped<HeimevernetInnlevering1.Repositories.IUserRepository, HeimevernetInnlevering1.Repositories.UserRepository>();
+builder.Services.AddMessagingRepositories();
+builder.Services.AddOverview();
+builder.Services.AddScoped<IMapPanelRenderer, MapPanelRenderer>();
+builder.Services.AddSingleton(sp => new LocalityDataset(sp.GetRequiredService<IWebHostEnvironment>().WebRootPath));
 builder.Services.AddSingleton<Stedssok>();
 builder.Services.Configure<GeocodingOptions>(builder.Configuration.GetSection("Geocoding"));
 builder.Services.AddSingleton<IPlaceGeocoder>(services => new PlaceGeocoder(
@@ -60,6 +70,7 @@ builder.Services.AddDbContext<AppDbContext>(options =>
         builder.Configuration["DATABASE_SERVER_VERSION"]));
 
 var app = builder.Build();
+NorwegianPlaces.UseDataset(app.Services.GetRequiredService<LocalityDataset>());
 
 // Wait briefly for the database during container startup, then initialize the schema from migrations.
 using (var scope = app.Services.CreateScope())

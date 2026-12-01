@@ -6,9 +6,9 @@ namespace HeimevernetInnlevering1.Models;
 /// </summary>
 public class Ressurs
 {
-    public int RessursID { get; set; }
+    public int RessursID { get; init; }
     public int RessurstypeID { get; set; }
-    public int EierID { get; set; }
+    public int EierID { get; init; }
     public string Navn { get; set; } = string.Empty;
     public string? Beskrivelse { get; set; }
     /// <summary>Total beholdning som eieren stiller til rådighet, for eksempel 3 biler eller 2 liter vann.</summary>
@@ -26,27 +26,30 @@ public class Ressurs
     public decimal Lengdegrad { get; set; }
     /// <summary>Tillegg til ER-diagrammet: lesbart stedsnavn for punktet.</summary>
     public string Stedsnavn { get; set; } = string.Empty;
-    public string Status { get; set; } = Statuser.Ressurs.VenterPåVerifisering;
-    public DateTime Registrert { get; set; } = DateTime.UtcNow;
+    public ResourceStatus Status { get; set; } = ResourceStatus.PendingVerification;
+    public DateTime Registrert { get; init; } = DateTime.UtcNow;
 
     public Ressurstype? Ressurstype { get; set; }
-    public Bruker? Eier { get; set; }
-    public ICollection<Verifisering> Verifiseringer { get; set; } = new List<Verifisering>();
-    public ICollection<Forespørsel> Forespørsler { get; set; } = new List<Forespørsel>();
+    public Bruker? Eier { get; init; }
+    public ICollection<Verifisering> Verifiseringer { get; init; } = new List<Verifisering>();
+    public ICollection<Forespørsel> Forespørsler { get; init; } = new List<Forespørsel>();
 
     public decimal TilgjengeligAntall => Antall - ReservertAntall;
+
+    /// <summary>Punktet på kartet, bygget av de lagrede kolonnene.</summary>
+    public Coordinate Location => Coordinate.FromStored(Breddegrad, Lengdegrad);
 }
 
 /// <summary>En kontroll av en ressurs. Siste godkjenning avgjør om ressursen kan forespørres.</summary>
 public class Verifisering
 {
-    public int VerifiseringID { get; set; }
-    public int RessursID { get; set; }
-    public int VerifisertAvID { get; set; }
-    public DateTime Tidspunkt { get; set; } = DateTime.UtcNow;
-    public string Resultat { get; set; } = Statuser.Resultat.Godkjent;
-    public string? Begrunnelse { get; set; }
+    public int VerifiseringID { get; init; }
+    public int RessursID { get; init; }
+    public int VerifisertAvID { get; init; }
+    public DateTime Tidspunkt { get; init; } = DateTime.UtcNow;
+    public VerificationResult Resultat { get; init; } = VerificationResult.Approved;
+    public string? Begrunnelse { get; init; }
 
-    public Ressurs? Ressurs { get; set; }
-    public Bruker? VerifisertAv { get; set; }
+    public Ressurs? Ressurs { get; init; }
+    public Bruker? VerifisertAv { get; init; }
 }
