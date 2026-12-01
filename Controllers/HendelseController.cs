@@ -1,124 +1,116 @@
-using HeimevernetInnlevering1.Data;
 using HeimevernetInnlevering1.Models;
+using HeimevernetInnlevering1.Repositories;
 using HeimevernetInnlevering1.Services;
 using HeimevernetInnlevering1.ViewModels;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace HeimevernetInnlevering1.Controllers;
 
-/// <summary>
-/// Hendelser er selve krisene (f.eks. «Flom i Glomma») som behov kan knyttes til.
-/// Dispatch og kriseledelsen ser hendelsene og arbeidsrommet, men bare kriseledelsen kan opprette og endre dem.
-/// </summary>
+/// <summary>Kriseledelsen oppretter og avslutter hendelser (f.eks. «Flom i Glomma») som behov kan knyttes til.</summary>
 [Authorize(Roles = AppRoles.DispatchTeam + "," + AppRoles.Kriseledelse)]
-public class HendelseController(AppDbContext db, WorkflowService workflow, Stedssok stedssok, UserManager<Bruker> users) : Controller
+public class HendelseController(IIncidentRepository incidents, WorkflowService workflow, Stedssok stedssok,
+    UserManager<Bruker> users) : Controller
 {
-    private const int MaxPinnedEvents = 5;
-    
-    // Innstillingene til innlogget bruker (festede hendelser og hovedhendelse).
-    private async Task<string?> LesInnstilling(Bruker? bruker, string navn) =>
-        bruker is null ? null : await users.GetAuthenticationTokenAsync(bruker, Brukerinnstillinger.Provider, navn);
+    /// <summary>Flest hendelser en bruker kan feste øverst i listen.</summary>
+    private const int MaxPinnedIncidents = 5;
 
-    // De siste radene i hendelsesloggen for én hendelse, med navnet på den som gjorde det.
-    private Task<List<HendelseLoggRad>> LoggForHendelseAsync(int hendelseId, int antall) =>
-        (from l in db.Hendelseslogg.AsNoTracking()
-         join b in db.Users.AsNoTracking() on l.UtførtAvID equals b.Id
-         where l.HendelseID == hendelseId
-         orderby l.Tidspunkt descending
-         select new HendelseLoggRad(l.Tidspunkt, l.Handling, l.Begrunnelse, b.Fornavn + " " + b.Etternavn))
-        .Take(antall).ToListAsync();
+    /// <summary>Antall siste loggføringer som vises på hendelseskortet.</summary>
+    private const int CardActivityCount = 4;
 
-    // Kjører en handling fra WorkflowService og viser feilmeldingen øverst på siden hvis den ikke er lov.
-    private async Task<IActionResult> UtførOgTilbake(Func<Task> handling, string? melding = null)
-    {
-        try
-        {
-            await handling();
-            if (melding is not null) TempData["WorkflowSuccess"] = melding;
-        }
-        catch (WorkflowException exception)
-        {
-            TempData["WorkflowError"] = exception.Message;
-        }
-        return RedirectToAction(nameof(Index));
-    }
+    /// <summary>Antall loggføringer som vises i arbeidsrommet.</summary>
+    private const int WorkspaceActivityCount = 20;
 
-    /// <summary>
-    /// Henter alt hendelsessiden viser: alle hendelser (aktive først, så planlagte, så avsluttede),
-    /// fremdrift per hendelse, festede hendelser og hvilken hendelse som vises stort øverst.
-    /// </summary>
+    private const int FullProgressPercent = 100;
+
+    /// <summary>Navn på tokenene som lagrer brukerens festede og hovedhendelse (Identity-tabellen AspNetUserTokens).</summary>
+    private const string TokenProvider = "Profil";
+    private const string PinnedToken = "FestetHendelser";
+    private const string MainIncidentToken = "Hovedhendelse";
+
     private async Task FyllHendelserAsync()
     {
-        var hendelser = await db.Hendelser.AsNoTracking().Include(h => h.Behov)
-            .OrderBy(h => h.Status == Statuser.Hendelse.Aktiv ? 0 : h.Status == Statuser.Hendelse.Planlagt ? 1 : 2)
-            .ThenByDescending(h => h.Starttidspunkt).ToListAsync();
-        var tildelinger = await db.Tildelinger.AsNoTracking()
-            .Where(t => t.Forespørsel!.Behov!.HendelseID != null)
-            .Select(t => new { Id = t.Forespørsel!.Behov!.HendelseID!.Value, t.Forespørsel.RessursID, Ferdig = t.Fullført != null })
-            .ToListAsync();
-        var aktører = await db.Hendelseslogg.AsNoTracking().Where(l => l.HendelseID != null)
-            .Select(l => new { Id = l.HendelseID!.Value, l.UtførtAvID }).Distinct().ToListAsync();
-        var bruker = await users.GetUserAsync(User);
-        var festet = Brukerinnstillinger.LesIdListe(await LesInnstilling(bruker, Brukerinnstillinger.FestetHendelser))
-            .Where(i => hendelser.Any(h => h.HendelseID == i && h.Status == Statuser.Hendelse.Aktiv)).Take(MaxPinnedEvents).ToHashSet();
+        var all = await incidents.ListWithNeedsAsync();
+        var hendelser = all
+            .OrderBy(h => StatusSortOrder(h.Status))
+            .ThenByDescending(h => h.Starttidspunkt).ToList();
+        var tildelinger = await incidents.ListAssignmentSummariesAsync();
+        var aktører = await incidents.ListActorsAsync();
+        var user = await users.GetUserAsync(User);
+
+        var festRå = user is null ? "" : await users.GetAuthenticationTokenAsync(user, TokenProvider, PinnedToken) ?? "";
+        var festet = ParseIds(festRå)
+            .Where(i => hendelser.Any(h => h.HendelseID == i && h.Status == IncidentStatus.Active))
+            .Take(MaxPinnedIncidents).ToHashSet();
         ViewBag.Festet = festet;
         hendelser = hendelser.OrderBy(h => festet.Contains(h.HendelseID) ? 0 : 1).ToList();
         ViewBag.Hendelser = hendelser;
-        // Tallene på hvert hendelseskort: tildelinger, hvor mange som er ferdige, ressurser og personer involvert.
         ViewBag.Kort = hendelser.ToDictionary(h => h.HendelseID, h =>
         {
-            var t = tildelinger.Where(x => x.Id == h.HendelseID).ToList();
-            var ferdig = t.Count(x => x.Ferdig);
-            var prosent = h.Status == Statuser.Hendelse.Avsluttet ? 100
-                : t.Count > 0 ? (int)Math.Round(100.0 * ferdig / t.Count) : 0;
-            return new HendelseKort(t.Count, ferdig, t.Select(x => x.RessursID).Distinct().Count(),
-                aktører.Count(a => a.Id == h.HendelseID), prosent, h.Behov.Count);
+            var t = tildelinger.Where(x => x.IncidentId == h.HendelseID).ToList();
+            var ferdig = t.Count(x => x.Completed);
+            var prosent = h.Status == IncidentStatus.Ended ? FullProgressPercent
+                : t.Count > 0 ? (int)Math.Round((double)FullProgressPercent * ferdig / t.Count) : 0;
+            return new HendelseKort(t.Count, ferdig, t.Select(x => x.ResourceId).Distinct().Count(),
+                aktører.Count(a => a.IncidentId == h.HendelseID), prosent, h.Behov.Count);
         });
-        // Hovedhendelsen: den eneste aktive, ellers den brukeren har valgt, ellers den eldste aktive.
-        var aktive = hendelser.Where(h => h.Status == Statuser.Hendelse.Aktiv).OrderBy(h => h.Starttidspunkt).ToList();
+
+        var aktive = hendelser.Where(h => h.Status == IncidentStatus.Active).OrderBy(h => h.Starttidspunkt).ToList();
         Hendelse? featured = null;
         if (aktive.Count == 1) featured = aktive[0];
         else if (aktive.Count > 1)
         {
-            var lagret = await LesInnstilling(bruker, Brukerinnstillinger.Hovedhendelse);
-            featured = aktive.FirstOrDefault(h => h.HendelseID.ToString() == lagret) ?? aktive[0];
+            var saved = user is null ? null : await users.GetAuthenticationTokenAsync(user, TokenProvider, MainIncidentToken);
+            featured = aktive.FirstOrDefault(h => h.HendelseID.ToString() == saved) ?? aktive[0];
         }
-        featured ??= hendelser.Where(h => h.Status == Statuser.Hendelse.Planlagt).OrderBy(h => h.Starttidspunkt).FirstOrDefault()
+        featured ??= hendelser.Where(h => h.Status == IncidentStatus.Planned).OrderBy(h => h.Starttidspunkt).FirstOrDefault()
             ?? hendelser.OrderByDescending(h => h.Starttidspunkt).FirstOrDefault();
         ViewBag.HovedId = featured?.HendelseID;
         if (featured is not null)
-            ViewBag.Siste = await LoggForHendelseAsync(featured.HendelseID, 4);
+            ViewBag.Siste = await incidents.ListActivityAsync(featured.HendelseID, CardActivityCount);
     }
+
+    /// <summary>Pågående hendelser først, så planlagte, til slutt avsluttede.</summary>
+    private static int StatusSortOrder(IncidentStatus status) => status switch
+    {
+        IncidentStatus.Active => 0,
+        IncidentStatus.Planned => 1,
+        _ => 2
+    };
+
+    /// <summary>Reads a comma-separated id list; values that are not numbers are ignored instead of throwing.</summary>
+    private static IEnumerable<int> ParseIds(string raw) =>
+        raw.Split(',', StringSplitOptions.RemoveEmptyEntries)
+            .Select(part => int.TryParse(part, out var id) ? id : (int?)null)
+            .OfType<int>();
 
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Hovedhendelse(int id)
     {
-        var hendelse = await db.Hendelser.AsNoTracking().SingleOrDefaultAsync(h => h.HendelseID == id);
+        var hendelse = await incidents.FindAsync(id);
         var bruker = await users.GetUserAsync(User);
-        if (hendelse is null || hendelse.Status != Statuser.Hendelse.Aktiv || bruker is null)
+        if (hendelse is null || hendelse.Status != IncidentStatus.Active || bruker is null)
             TempData["WorkflowError"] = "Bare en pågående hendelse kan være hovedhendelse.";
         else
-            await users.SetAuthenticationTokenAsync(bruker, Brukerinnstillinger.Provider, Brukerinnstillinger.Hovedhendelse, id.ToString());
+            await users.SetAuthenticationTokenAsync(bruker, TokenProvider, MainIncidentToken, id.ToString());
         return RedirectToAction(nameof(Index));
     }
 
-    // Fester eller løsner en hendelse. Maks fem kan være festet samtidig.
     [HttpPost, ValidateAntiForgeryToken]
     public async Task<IActionResult> Fest(int id)
     {
-        var hendelse = await db.Hendelser.AsNoTracking().SingleOrDefaultAsync(h => h.HendelseID == id);
+        var hendelse = await incidents.FindAsync(id);
         var bruker = await users.GetUserAsync(User);
-        if (hendelse is null || bruker is null || hendelse.Status != Statuser.Hendelse.Aktiv) return RedirectToAction(nameof(Index));
-        var liste = Brukerinnstillinger.LesIdListe(await LesInnstilling(bruker, Brukerinnstillinger.FestetHendelser));
+        if (hendelse is null || bruker is null || hendelse.Status != IncidentStatus.Active) return RedirectToAction(nameof(Index));
+        var rå = await users.GetAuthenticationTokenAsync(bruker, TokenProvider, PinnedToken) ?? "";
+        var liste = ParseIds(rå).ToList();
         if (!liste.Remove(id))
         {
-            if (liste.Count >= MaxPinnedEvents) TempData["WorkflowError"] = $"Du kan feste maks {MaxPinnedEvents} hendelser.";
+            if (liste.Count >= MaxPinnedIncidents) TempData["WorkflowError"] = $"Du kan feste maks {MaxPinnedIncidents} hendelser.";
             else liste.Add(id);
         }
-        await users.SetAuthenticationTokenAsync(bruker, Brukerinnstillinger.Provider, Brukerinnstillinger.FestetHendelser, string.Join(",", liste));
+        await users.SetAuthenticationTokenAsync(bruker, TokenProvider, PinnedToken, string.Join(",", liste));
         return RedirectToAction(nameof(Index));
     }
 
@@ -131,13 +123,21 @@ public class HendelseController(AppDbContext db, WorkflowService workflow, Steds
 
     [HttpPost, ValidateAntiForgeryToken]
     [Authorize(Roles = AppRoles.Kriseledelse)]
-    public Task<IActionResult> Status(int id, string status) =>
-        UtførOgTilbake(() => workflow.SetIncidentStatusAsync(id, status, User));
+    public async Task<IActionResult> Status(int id, IncidentStatus status)
+    {
+        try { await workflow.SetIncidentStatusAsync(id, status, User); }
+        catch (WorkflowException exception) { TempData["WorkflowError"] = exception.Message; }
+        return RedirectToAction(nameof(Index));
+    }
 
     [HttpPost, ValidateAntiForgeryToken]
     [Authorize(Roles = AppRoles.Kriseledelse)]
-    public Task<IActionResult> Prioritet(int id, string prioritet) =>
-        UtførOgTilbake(() => workflow.SetIncidentPriorityAsync(id, prioritet, User));
+    public async Task<IActionResult> Prioritet(int id, IncidentPriority prioritet)
+    {
+        try { await workflow.SetIncidentPriorityAsync(id, prioritet, User); }
+        catch (WorkflowException exception) { TempData["WorkflowError"] = exception.Message; }
+        return RedirectToAction(nameof(Index));
+    }
 
     [HttpPost, ValidateAntiForgeryToken]
     [Authorize(Roles = AppRoles.Kriseledelse)]
@@ -147,11 +147,14 @@ public class HendelseController(AppDbContext db, WorkflowService workflow, Steds
         {
             try
             {
-                // Uten punkt i kartet plasseres hendelsen midt i området som er skrevet inn.
-                if (model.Breddegrad is null || model.Lengdegrad is null)
+                if (model.Location is null)
                 {
                     var treff = await stedssok.SøkAsync(model.Område, HttpContext.RequestAborted);
-                    if (treff.Count > 0) { model.Breddegrad = (decimal)treff[0].Lat; model.Lengdegrad = (decimal)treff[0].Lng; }
+                    if (treff.Count > 0)
+                    {
+                        model.Breddegrad = treff[0].Location.Latitude;
+                        model.Lengdegrad = treff[0].Location.Longitude;
+                    }
                 }
                 await workflow.CreateIncidentAsync(model, User);
                 TempData["WorkflowSuccess"] = $"Hendelsen «{model.Navn}» er opprettet.";
@@ -168,64 +171,49 @@ public class HendelseController(AppDbContext db, WorkflowService workflow, Steds
 
     [HttpPost, ValidateAntiForgeryToken]
     [Authorize(Roles = AppRoles.Kriseledelse)]
-    public Task<IActionResult> Avslutt(int id) =>
-        UtførOgTilbake(() => workflow.CloseIncidentAsync(id, User), "Hendelsen er avsluttet.");
+    public async Task<IActionResult> Avslutt(int id)
+    {
+        try
+        {
+            await workflow.CloseIncidentAsync(id, User);
+            TempData["WorkflowSuccess"] = "Hendelsen er avsluttet.";
+        }
+        catch (WorkflowException exception)
+        {
+            TempData["WorkflowError"] = exception.Message;
+        }
+        return RedirectToAction(nameof(Index));
+    }
 
-    /// <summary>Arbeidsrommet for én hendelse: åpne behov, pågående tildelinger og loggen.</summary>
     [HttpGet]
     public async Task<IActionResult> Arbeidsrom(int id)
     {
-        var incident = await db.Hendelser.AsNoTracking()
-            .SingleOrDefaultAsync(h => h.HendelseID == id);
+        var incident = await incidents.FindAsync(id);
         if (incident is null) return NotFound();
-
-        var needs = await db.Behov.AsNoTracking()
-            .Include(b => b.Behovstype)
-            .Where(b => b.HendelseID == id && Statuser.Behov.Aktive.Contains(b.Status))
-            .OrderByDescending(b => b.Prioritet == Statuser.Prioritet.Akutt)
-            .ThenBy(b => b.Frist)
-            .ToListAsync();
-        var assignments = await db.Tildelinger.AsNoTracking()
-            .Include(t => t.Forespørsel!).ThenInclude(f => f.Ressurs)
-            .Include(t => t.Forespørsel!).ThenInclude(f => f.Behov).ThenInclude(b => b!.Behovstype)
-            .Where(t => t.Forespørsel!.Behov!.HendelseID == id && t.Fremdrift != Statuser.Fremdrift.Fullført)
-            .OrderByDescending(t => t.SistOppdatert)
-            .ToListAsync();
-        var activity = await LoggForHendelseAsync(id, 20);
 
         return View(new IncidentWorkspaceViewModel
         {
             Incident = incident,
-            OpenNeeds = needs,
-            ActiveAssignments = assignments,
-            Activity = activity
+            OpenNeeds = await incidents.ListOpenNeedsAsync(id),
+            ActiveAssignments = await incidents.ListOpenAssignmentsAsync(id),
+            Activity = await incidents.ListActivityAsync(id, WorkspaceActivityCount)
         });
     }
 
-    // En operativ beslutning skrives rett i hendelsesloggen, så alle i arbeidsrommet ser den.
     [HttpPost, ValidateAntiForgeryToken]
-    public async Task<IActionResult> Beslutning(int id, string? note)
+    public async Task<IActionResult> Beslutning(int id, [FromForm] DecisionRequest request)
     {
         var userId = ResourcePermissions.BrukerId(User);
         if (userId is null) return Forbid();
-        var text = note?.Trim();
-        if (string.IsNullOrWhiteSpace(text) || text.Length > 1000)
+        if (!ModelState.IsValid)
         {
-            TempData["WorkflowError"] = "Beslutningen må ha mellom 1 og 1000 tegn.";
+            TempData["WorkflowError"] = ModelState.Values.SelectMany(v => v.Errors).First().ErrorMessage;
             return RedirectToAction(nameof(Arbeidsrom), new { id });
         }
-        if (!await db.Hendelser.AnyAsync(h => h.HendelseID == id))
+        if (!await incidents.ExistsAsync(id))
             return NotFound();
 
-        db.Hendelseslogg.Add(new Hendelseslogg
-        {
-            HendelseID = id,
-            UtførtAvID = userId.Value,
-            Handling = "OperativBeslutning",
-            Begrunnelse = text,
-            Tidspunkt = DateTime.UtcNow
-        });
-        await db.SaveChangesAsync();
+        await incidents.AddDecisionAsync(id, userId.Value, request.Note!.Trim());
         TempData["WorkflowSuccess"] = "Beslutningen er lagt til i hendelsesloggen.";
         return RedirectToAction(nameof(Arbeidsrom), new { id });
     }

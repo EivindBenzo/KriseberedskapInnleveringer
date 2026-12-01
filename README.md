@@ -97,14 +97,12 @@ Nettleser ──► Controllers ──► WorkflowService / DashboardService ─
 | `Migrations` | EF Core-migrasjonen `ErModell` som lager databasen |
 | `Services/WorkflowService.cs` | All forretningslogikk: registrering, verifisering, forespørsel, tildeling og fremdrift. Sjekker rolle og eierskap og logger hver handling. |
 | `Services/DashboardService.cs` | Henter det hver rolle skal se på «Oversikt» |
-| `Services/ProfilService.cs` | Henter det som vises på profilsiden: nøkkeltall, snarveier, kontakter og oversikten for rollen |
-| `Models/KartPanel.cs` | Lager HTML-en til detaljpanelet som åpnes når man trykker på en markør i kartet |
 | `Controllers` | `Home` (forside, kart, ressurser), `Behov` (meld behov), `Hendelse`, `Operations` (forespørsler/tildelinger), `Account`, `Admin` |
 | `Views` | Razor-sider. Kart med Leaflet ligger i `Views/Home/Map.cshtml` og `Views/Behov/Registrer.cshtml`. |
 | `wwwroot/lib/leaflet` | Kartbiblioteket Leaflet 1.9.4, lagret lokalt (ingen ekstern CDN) |
 | `tests` | Integrasjonstester mot MariaDB (`MariaDbIntegrationTests`) og frontend-tester (`Frontend`) |
 
-**Kart:** Nesten alt lages på serveren i C#: hvor kartet starter, hvilke ressurser som vises (filteret), symbolene og popup-teksten (`KartVisning`, `KartPanel` og `RessursIkon`). Det eneste JavaScript-et er `wwwroot/js/kart.js`, som tegner dette med Leaflet og fyller ut breddegrad/lengdegrad når man klikker i kartet i et skjema. Kartflisene hentes fra OpenStreetMap. Stedsnavn for et punkt finner serveren hos OpenStreetMap Nominatim når skjemaet lagres, med koordinater som reserve. «Finn sted» søker på serveren i `wwwroot/data/norway-localities.json` (GeoNames, CC BY 4.0), og spør bare Nominatim hvis stedet ikke finnes der (`Services/Stedssok.cs`).
+**Kart:** Nesten alt lages på serveren i C#: hvor kartet starter, hvilke ressurser som vises (filteret), symbolene og popup-teksten (`KartVisning` og `RessursIkon`). Det eneste JavaScript-et er `wwwroot/js/kart.js`, som tegner dette med Leaflet og fyller ut breddegrad/lengdegrad når man klikker i kartet i et skjema. Kartflisene hentes fra OpenStreetMap. Stedsnavn for et punkt finner serveren hos OpenStreetMap Nominatim når skjemaet lagres, med koordinater som reserve. «Finn sted» søker på serveren i `wwwroot/data/norway-localities.json` (GeoNames, CC BY 4.0), og spør bare Nominatim hvis stedet ikke finnes der (`Services/Stedssok.cs`).
 
 **Uten JavaScript:** Menyen på mobil åpnes med en avkrysningsboks og CSS, feltet for «Annen type …» vises med CSS (`:has`), lys/mørk modus lagres i en informasjonskapsel som C# leser (`TemaController`), og etter en statusendring sender serveren deg tilbake til samme sted på siden med et `#anker` i adressen.
 
@@ -181,6 +179,9 @@ Flyten fra rapporten:
 - **Informasjonskapsler** er `HttpOnly` og `SameSite=Lax`. Data Protection-nøklene lagres i volumet `identity-keys`.
 - **Hemmeligheter:** Passord ligger i `.env`, som ikke er i Git. Databasen er ikke tilgjengelig utenfor Docker-nettverket, og appen bruker en egen databasebruker, ikke root.
 - **Stedsnavn** settes av serveren, slik at det nettleseren sender ikke stoles på. Stedsnavn og tekst HTML-escapes i visning.
+- **Samtidighet:** `CreateRequestAsync` låser behovsraden (`SELECT ... FOR UPDATE`) slik at to dispatchere ikke kan reservere mer enn det som mangler. Sjekk-constrainten `CK_Ressurs_Reservert` sørger for at `ReservertAntall <= Antall`.
+- **Tidssone:** Frister og starttidspunkt som brukeren skriver inn tolkes som norsk tid (Europe/Oslo) og lagres som UTC.
+- **Tofaktor:** Appen aktiverer ikke tofaktor; innlogging med en konto som krever det avvises med en melding.
 - **Kjent svakhet:** NuGet varsler om en moderat sårbarhet i `MySqlConnector 2.4.0` (GHSA-473q-m89c-ghf8), som følger med Pomelo 9.0.0. Den bør oppdateres når Pomelo gir ut en ny versjon.
 
 ## Testing – scenarier og resultater
@@ -200,7 +201,7 @@ docker compose -p heimevernet-test --profile integration run --build --rm mariad
 docker compose -p heimevernet-test down -v
 ```
 
-Resultat 24. november 2026: **74 av 74** integrasjonstester og **19 av 19** frontend-tester bestått.
+Siste fullstendige testkjøring før kodekvalitetsrefaktoreringen (24. november 2026): 74 integrasjonstester og 19 frontend-tester bestått. Etter refaktoreringen (repositories, enums, `Coordinate`, delvisvisning for kartpanelet, oversikt per rolle) er testprosjektet kompilert og oppdatert, men **kjøringen må gjentas** (`dotnet test` mot MariaDB og `node --test tests/Frontend/*.test.cjs`) og resultatet skrives inn her. Vi oppgir ikke nye tall før de er målt.
 
 | Testfil | Hva testes |
 | --- | --- |
@@ -226,9 +227,12 @@ Eksempler på tester:
 - **KartOgTemaTests:** Inneholder tester av kartikoner og temafunksjonalitet.
 - **DatabaseProviderConfigurationTests:** Kontrollerer databasekonfigurasjon og håndtering av ulike oppsett.
 
-Enhetstestene ligger i samme testprosjekt som integrasjonstestene (`MariaDbIntegrationTests`). Noen tester kontrollerer enkeltfunksjoner isolert, mens andre tester samspillet mellom flere komponenter.
+Testprosjektet (`MariaDbIntegrationTests`) inneholder to typer tester:
 
-Ved siste dokumenterte testkjøring 4. november 2026 bestod alle 68 testene i testprosjektet. Dette inkluderer både enhetstester og integrasjonstester.
+- **Ekte enhetstester (uten database):** `DomainUnitTests` (avstand/haversine og parsing i `Coordinate`, stabile enum-verdier, tilgjengelighetsperiode), `ResourceAuthorizationTests`, deler av `DatabaseProviderConfigurationTests` og geokodertestene med simulerte HTTP-svar.
+- **Integrasjonstester (mot MariaDB):** `ErModellTests`, `WorkflowTests`, `SeedingOgRegistreringTests`, `BrukerAdminTests` og `KartOgTemaTests`, som bruker en egen testdatabase.
+
+Antall bestått/feilet i en gitt kjøring skal dokumenteres etter at testene er kjørt på nytt (se over).
 
 Enhetstestingen bidrar til å sikre at sentrale funksjoner fungerer som forventet, og gjør det enklere å oppdage feil ved videreutvikling.
 
@@ -266,6 +270,31 @@ Planlagt protokoll med medstudenter. Bruk demokontoene og ikke forklar fremgangs
 5. Gjenta oppgave 1 på mobil eller smal skjerm.
 
 Noter for hver oppgave om den ble fullført, tidsbruk, hvor deltakeren nølte og hvilke feil som ble gjort. *Resultatene fylles inn av gruppen når testen er gjennomført.*
+
+### Resultater fra siste kjøring
+
+*Fylles inn av gruppen etter kjøring (dato, maskin, antall bestått/feilet):*
+
+| Kommando | Dato | Resultat |
+| --- | --- | --- |
+| `docker compose -p heimevernet-test --profile integration run --build --rm mariadb-integration-tests` | | |
+| `node --test tests/Frontend/*.test.cjs` | | |
+| `dotnet ef migrations has-pending-model-changes` | | |
+
+## Bidragsytere
+
+| GitHub-brukernavn | Fullt navn | Bidrag |
+| --- | --- | --- |
+| | | |
+## Arkitektur etter kodekvalitetsrefaktoreringen
+
+- **Enums** (`Models/Enums.cs`) erstatter tekststatuser. Databasen lagrer fortsatt de samme tekstverdiene via `DbValueConverter`, så ingen migrering trengs.
+- **`Coordinate`** (`Models/Coordinate.cs`) er én felles struct for breddegrad/lengdegrad, med haversine-avstand.
+- **Repositories** (`Repositories/*`) samler databasespørringer for oversikt, hendelser, ressurser, behov og brukere. Transaksjonene ligger fortsatt i `WorkflowService`.
+- **Oversikt per rolle** (`Services/Overview/*`) har én byggeklasse per rolle, med egne delvisvisninger (`Views/Account/_Overview*.cshtml`).
+- **Kartpanel** lages av `Views/Shared/_MapPanel.cshtml`, ikke HTML i kontrolleren.
+- Valideringsattributter og `ModelState.IsValid` brukes i kontrollerne. Stedssøk bruker datasettet i `wwwroot/data/norway-localities`.
+- Modeller som ikke endres etter opprettelse bruker `init`. Entiteter som `WorkflowService` oppdaterer (f.eks. `Ressurs.Status`, `ReservertAntall`) beholder `set`.
 
 ## Dokumentasjon i koden
 

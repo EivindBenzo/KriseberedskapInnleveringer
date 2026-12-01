@@ -3,15 +3,15 @@
 @{
     ViewData["Title"] = Model.Incident.Navn;
     string Stamp(DateTime value) => value.ToString("dd.MM.yyyy HH:mm") + " UTC";
-    string Tittel(string handling) => handling switch
+    string Tittel(AuditAction handling) => handling switch
     {
-        "OperativBeslutning" => "Beslutning",
-        "HendelseStatus" => "Status endret",
-        "HendelsePrioritet" => "Prioritet endret",
-        _ => HeimevernetInnlevering1.Services.ShellService.Menneskelig(handling)
+        AuditAction.OperationalDecision => "Beslutning",
+        AuditAction.IncidentStatusChanged => "Status endret",
+        AuditAction.IncidentPriorityChanged => "Prioritet endret",
+        _ => handling.Label()
     };
-    var closed = Model.Incident.Status == Statuser.Hendelse.Avsluttet;
-    var akutte = Model.OpenNeeds.Count(b => b.Prioritet == Statuser.Prioritet.Akutt);
+    var closed = Model.Incident.Status == IncidentStatus.Ended;
+    var akutte = Model.OpenNeeds.Count(b => b.Prioritet == NeedPriority.Urgent);
 }
 <section class="iw@(closed ? " is-closed" : "")" aria-labelledby="incident-workspace-heading">
     <div class="iw-banner">
@@ -76,8 +76,8 @@
                 {
                     <article class="iw-row">
                         <div><strong>@need.Behovstype!.Navn · @need.Stedsnavn</strong><p>@need.Beskrivelse</p>
-                            <span>@Statuser.Visning(need.Status)@(need.Frist is DateTime deadline ? " · frist " + Stamp(deadline) : "")</span></div>
-                        <em class="@(need.Prioritet == Statuser.Prioritet.Akutt ? "is-red" : "is-blue")">@Statuser.Visning(need.Prioritet)</em>
+                            <span>@need.Status.Label()@(need.Frist is DateTime deadline ? " · frist " + Stamp(deadline) : "")</span></div>
+                        <em class="@(need.Prioritet == NeedPriority.Urgent ? "is-red" : "is-blue")">@need.Prioritet.Label()</em>
                     </article>
                 }
             </section>
@@ -93,7 +93,7 @@
                         <div><strong>@assignment.Forespørsel!.Ressurs!.Navn</strong>
                             <p>@assignment.Forespørsel.Behov!.Behovstype!.Navn · @assignment.Forespørsel.Behov.Stedsnavn</p>
                             <span>Sist oppdatert @Stamp(assignment.SistOppdatert)</span></div>
-                        <em class="is-green">@Statuser.Visning(assignment.Fremdrift)</em>
+                        <em class="is-green">@assignment.Fremdrift.Label()</em>
                     </article>
                 }
             </section>

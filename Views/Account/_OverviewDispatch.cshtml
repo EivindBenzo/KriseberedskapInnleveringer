@@ -1,0 +1,29 @@
+@model OverviewModel
+@using HeimevernetInnlevering1.Services.Overview
+@{
+    var dispatch = Model.Dispatch ?? new DispatchOverview();
+}
+<article class="ov-card">
+    <h3>Må håndteres nå</h3>
+    <div class="ov-cols-3">
+        <section class="ov-col is-red">
+            <header><b>Akutte behov</b><span class="ov-pill c-red">@dispatch.UrgentNeedCount</span></header>
+            @if (dispatch.UrgentNeeds.Count == 0) { <p class="ph-empty">Ingen akutte behov.</p> }
+            @foreach (var row in dispatch.UrgentNeeds) { <div class="ov-item"><span class="ov-ic">@OverviewHtml.Svg(OverviewHtml.IconFor(row.IconKey))</span><div class="ov-item-t"><strong>@row.Title</strong><small>@row.Subtitle</small></div><span class="ov-pill c-red">Høy</span><a class="ov-btn" href="@row.Url">@row.ActionLabel</a></div> }
+        </section>
+        <section class="ov-col is-blue">
+            <header><b>Innkommende leverandørsvar</b><span class="ov-pill c-blue">@dispatch.AcceptedResponseCount</span></header>
+            @if (dispatch.AcceptedResponses.Count == 0) { <p class="ph-empty">Ingen nye svar.</p> }
+            @foreach (var row in dispatch.AcceptedResponses) { <div class="ov-item"><span class="ov-ic">@OverviewHtml.Svg("mail")</span><div class="ov-item-t"><strong>@row.Title</strong><small>@row.Subtitle</small></div><a class="ov-btn" href="@row.Url">@row.ActionLabel</a></div> }
+        </section>
+        <section class="ov-col is-amber">
+            <header><b>Venter på verifisering</b><span class="ov-pill c-amber">@dispatch.PendingVerificationCount</span></header>
+            @if (dispatch.PendingVerifications.Count == 0) { <p class="ph-empty">Ingenting å verifisere.</p> }
+            @foreach (var row in dispatch.PendingVerifications) { <div class="ov-item"><span class="ov-ic">@OverviewHtml.Svg(OverviewHtml.IconFor(row.IconKey))</span><div class="ov-item-t"><strong>@row.Title</strong><small>@row.Subtitle</small></div><a class="ov-btn" href="@row.Url">@row.ActionLabel</a></div> }
+        </section>
+    </div>
+</article>
+<div class="ov-row ov-row-2">
+    <partial name="_OverviewFollowedIncidents" model="Model.Incidents" />
+    <partial name="_OverviewActivity" model="Model.RecentActivity" view-data='new ViewDataDictionary(ViewData) { ["Heading"] = "Siste aktivitet", ["EmptyText"] = "Ingen aktivitet ennå." }' />
+</div>

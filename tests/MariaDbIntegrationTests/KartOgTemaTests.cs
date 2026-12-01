@@ -1,4 +1,4 @@
-using HeimevernetInnlevering1.Controllers;
+﻿using HeimevernetInnlevering1.Controllers;
 using HeimevernetInnlevering1.Models;
 using HeimevernetInnlevering1.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -29,9 +29,9 @@ public class KartOgTemaTests
         Assert.Equal(7, RessursIkon.Grupper.Count);
 
         var tilgjengelig = new ResourceOperationalStatus(true, "Tilgjengelig", "Godkjent", null, null, "")
-            { Lifecycle = Statuser.Ressurs.Tilgjengelig };
+            { Status = ResourceStatus.Available };
         var opptatt = new ResourceOperationalStatus(false, "Tildelt", "Godkjent", null, null, "")
-            { Lifecycle = Statuser.Ressurs.Tildelt };
+            { Status = ResourceStatus.Assigned };
         Assert.Equal("~/images/resources/car-available.svg", RessursIkon.Sti("Kjøretøy", tilgjengelig));
         Assert.Equal("~/images/resources/other.svg", RessursIkon.Sti("Båt", opptatt));
         Assert.Equal("~/images/resources/drone.svg", RessursIkon.Sti("Drone"));
@@ -55,7 +55,7 @@ public class KartOgTemaTests
     public async Task FinnStedSøkerLokaltUtenAksenterOgSpørOpenStreetMapBareNårDetIkkeFinnes()
     {
         var geocoder = new FalskGeocoder();
-        var søk = new Stedssok(new Miljø(), geocoder);
+        var søk = new Stedssok(new LocalityDataset(new Miljø().WebRootPath), geocoder);
 
         var tromsø = await søk.SøkAsync("tromso");
         Assert.StartsWith("Tromsø", tromsø[0].Label);
@@ -123,8 +123,8 @@ public class KartOgTemaTests
     private sealed class FalskGeocoder : IPlaceGeocoder
     {
         public int Søk { get; private set; }
-        public Task<string> ReverseAsync(double latitude, double longitude, CancellationToken cancellationToken = default) =>
-            Task.FromResult(PlaceGeocoder.CoordinateLabel(latitude, longitude));
+        public Task<string>         ReverseAsync(Coordinate point, CancellationToken cancellationToken = default) =>
+                    Task.FromResult(PlaceGeocoder.CoordinateLabel(point));
         public Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken cancellationToken = default)
         {
             Søk++;

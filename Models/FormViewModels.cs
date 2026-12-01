@@ -1,11 +1,16 @@
 using System.ComponentModel.DataAnnotations;
 using HeimevernetInnlevering1.Models;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Validation;
 
 namespace HeimevernetInnlevering1.Controllers;
 
 /// <summary>Skjemaet for å registrere eller redigere en ressurs (tabellen Ressurs).</summary>
-public class RessursSkjemaViewModel
+public class RessursSkjemaViewModel : IValidatableObject
 {
+    /// <summary>Kortest og lengst tillatte navn på en ny ressurstype (tegn).</summary>
+    public const int MinNewTypeLength = 2;
+    public const int MaxNewTypeLength = 100;
+
     [Required(ErrorMessage = "Ressursnavn er påkrevd")]
     [StringLength(150, MinimumLength = 2, ErrorMessage = "Ressursnavn må være mellom 2 og 150 tegn")]
     public string Navn { get; set; } = string.Empty;
@@ -17,7 +22,7 @@ public class RessursSkjemaViewModel
     public string Ressurstype { get; set; } = string.Empty;
 
     /// <summary>Navn på en ny ressurstype når typen ikke finnes i listen (Ressurstype = AnnenType).</summary>
-    [StringLength(100, ErrorMessage = "Ressurstypen kan ha høyst 100 tegn")]
+    [StringLength(MaxNewTypeLength, ErrorMessage = "Ressurstypen kan ha høyst 100 tegn")]
     public string? NyRessurstype { get; set; }
 
     [StringLength(1000, ErrorMessage = "Beskrivelsen kan ha høyst 1000 tegn.")]
@@ -49,6 +54,7 @@ public class RessursSkjemaViewModel
     public string Kontakttelefon { get; set; } = string.Empty;
 
     /// <summary>Settes av serveren ut fra punktet i kartet (stoler ikke på det nettleseren sender).</summary>
+    [ValidateNever]
     public string Stedsnavn { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Klikk i kartet for å velge plassering")]
@@ -58,18 +64,50 @@ public class RessursSkjemaViewModel
     [Required(ErrorMessage = "Klikk i kartet for å velge plassering")]
     [Range(-180, 180, ErrorMessage = "Lengdegrad må være mellom -180 og 180")]
     public double? Lengdegrad { get; set; }
+
+    /// <summary>Punktet brukeren valgte i kartet, eller null når kartet ikke er brukt.</summary>
+    public Coordinate? Location =>
+        Breddegrad is { } lat && Lengdegrad is { } lng ? new Coordinate(lat, lng) : null;
+
+    /// <summary>Regler som avhenger av flere felt, og som attributtene alene ikke kan uttrykke.</summary>
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (Ressurstype == AnnenType)
+        {
+            // Brukeren har valgt «Annen type …» og må skrive inn navnet selv.
+            var name = NyRessurstype?.Trim() ?? string.Empty;
+            if (name.Length is < MinNewTypeLength or > MaxNewTypeLength || !name.Any(char.IsLetter))
+                yield return new ValidationResult($"Skriv inn ressurstypen ({MinNewTypeLength}–{MaxNewTypeLength} tegn).",
+                    [nameof(NyRessurstype)]);
+        }
+        if (TilgjengeligFra is { } from && TilgjengeligTil is { } to && to < from)
+            yield return new ValidationResult("«Tilgjengelig til» kan ikke være før «tilgjengelig fra».",
+                [nameof(TilgjengeligTil)]);
+        if (Location is { } point && !point.IsValid)
+            yield return new ValidationResult("Klikk i kartet for å velge plassering.", [nameof(Breddegrad)]);
+    }
 }
 
 /// <summary>Skjemaet der en offentlig aktør melder et behov (tabellen Behov).</summary>
-public class BehovSkjemaViewModel
+public class BehovSkjemaViewModel : IValidatableObject
 {
     /// <summary>Verdien i nedtrekkslista for «Annen type …», der brukeren skriver inn behovstypen selv.</summary>
     public const int AnnenType = -1;
 
+    /// <summary>Verdien i nedtrekkslista som betyr at ingen behovstype er valgt.</summary>
+    public const int NoTypeSelected = 0;
+
+    /// <summary>Kortest og lengst tillatte navn på en ny behovstype (tegn).</summary>
+    public const int MinNewTypeLength = 2;
+    public const int MaxNewTypeLength = 100;
+
+    /// <summary>Hvor mange minutter en frist kan ligge bak i tid før den regnes som utløpt (klokkeforskjell mellom nettleser og server).</summary>
+    public const int DeadlineToleranceMinutes = 5;
+
     [Range(AnnenType, int.MaxValue, ErrorMessage = "Velg en behovstype")]
     public int BehovstypeID { get; set; }
 
-    [StringLength(100, ErrorMessage = "Behovstypen kan ha høyst 100 tegn")]
+    [StringLength(MaxNewTypeLength, ErrorMessage = "Behovstypen kan ha høyst 100 tegn")]
     public string? NyBehovstype { get; set; }
 
     public int? HendelseID { get; set; }
@@ -78,8 +116,7 @@ public class BehovSkjemaViewModel
     [StringLength(2000, MinimumLength = 10, ErrorMessage = "Beskrivelsen må være mellom 10 og 2000 tegn")]
     public string Beskrivelse { get; set; } = string.Empty;
 
-    [Required]
-    public string Prioritet { get; set; } = Statuser.Prioritet.Planlagt;
+    public NeedPriority Prioritet { get; set; } = NeedPriority.Planned;
 
     [Range(1, 10000, ErrorMessage = "Antall må være mellom 1 og 10000")]
     public int Antall { get; set; } = 1;
@@ -96,6 +133,7 @@ public class BehovSkjemaViewModel
     [StringLength(20)]
     public string Kontakttelefon { get; set; } = string.Empty;
 
+    [ValidateNever]
     public string Stedsnavn { get; set; } = string.Empty;
 
     [Required(ErrorMessage = "Klikk i kartet for å velge hvor behovet er")]
@@ -105,6 +143,27 @@ public class BehovSkjemaViewModel
     [Required(ErrorMessage = "Klikk i kartet for å velge hvor behovet er")]
     [Range(-180, 180)]
     public double? Lengdegrad { get; set; }
+
+    /// <summary>Punktet brukeren valgte i kartet, eller null når kartet ikke er brukt.</summary>
+    public Coordinate? Location =>
+        Breddegrad is { } lat && Lengdegrad is { } lng ? new Coordinate(lat, lng) : null;
+
+    /// <summary>Regler som avhenger av flere felt, og som attributtene alene ikke kan uttrykke.</summary>
+    public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
+    {
+        if (BehovstypeID == NoTypeSelected)
+            yield return new ValidationResult("Velg en behovstype", [nameof(BehovstypeID)]);
+        else if (BehovstypeID == AnnenType)
+        {
+            // Brukeren har valgt «Annen type …» og må skrive inn navnet selv.
+            var name = NyBehovstype?.Trim() ?? string.Empty;
+            if (name.Length is < MinNewTypeLength or > MaxNewTypeLength || !name.Any(char.IsLetter))
+                yield return new ValidationResult($"Skriv inn behovstypen ({MinNewTypeLength}–{MaxNewTypeLength} tegn).",
+                    [nameof(NyBehovstype)]);
+        }
+        if (Frist is DateTime deadline && Services.NorwegianTime.ToUtc(deadline) < DateTime.UtcNow.AddMinutes(-DeadlineToleranceMinutes))
+            yield return new ValidationResult("Fristen kan ikke være tilbake i tid.", [nameof(Frist)]);
+    }
 }
 
 /// <summary>Skjemaet der kriseledelsen oppretter en hendelse (tabellen Hendelse).</summary>
@@ -125,10 +184,17 @@ public class HendelseSkjemaViewModel
     [DataType(DataType.DateTime)]
     public DateTime? Starttidspunkt { get; set; } = DateTime.Now;
 
-    public string Prioritet { get; set; } = Statuser.HendelsePrioritet.Medium;
+    public IncidentPriority Prioritet { get; set; } = IncidentPriority.Medium;
 
-    public string Status { get; set; } = Statuser.Hendelse.Aktiv;
+    public IncidentStatus Status { get; set; } = IncidentStatus.Active;
 
-    public decimal? Breddegrad { get; set; }
-    public decimal? Lengdegrad { get; set; }
+    [Range(-90, 90, ErrorMessage = "Breddegrad må være mellom -90 og 90")]
+    public double? Breddegrad { get; set; }
+
+    [Range(-180, 180, ErrorMessage = "Lengdegrad må være mellom -180 og 180")]
+    public double? Lengdegrad { get; set; }
+
+    /// <summary>Punktet hendelsen gjelder, eller null når kartet ikke er brukt.</summary>
+    public Coordinate? Location =>
+        Breddegrad is { } lat && Lengdegrad is { } lng ? new Coordinate(lat, lng) : null;
 }

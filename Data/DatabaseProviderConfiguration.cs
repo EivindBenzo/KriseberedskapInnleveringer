@@ -9,7 +9,7 @@ public static class DatabaseProviderConfiguration
     public static readonly ServerVersion MariaDbServerVersion =
         new MariaDbServerVersion(new Version(10, 11, 19));
 
-    // Å finne versjonen krever en tilkobling, så det gjøres én gang per tilkoblingsstreng og huskes.
+    // Detection opens a connection, so do it once per connection string rather than for every DbContext.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, ServerVersion> DetectedVersions = new();
 
     public static string GetRequiredConnectionString(IConfiguration configuration)
@@ -65,8 +65,8 @@ public static class DatabaseProviderConfiguration
     }
 
     /// <summary>
-    /// Bruker <paramref name="serverVersion"/> (f.eks. "10.11.19-mariadb") hvis den er oppgitt,
-    /// ellers spør den databasen om versjonen, slik at både MariaDB og MySQL 8 fungerer.
+    /// Uses <paramref name="serverVersion"/> (for example "8.4.0-mysql" or "10.11.19-mariadb") when given,
+    /// otherwise detects the version from the server so both MariaDB and MySQL 8 work.
     /// </summary>
     public static DbContextOptionsBuilder Configure(
         DbContextOptionsBuilder options,

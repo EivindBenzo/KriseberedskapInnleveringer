@@ -1,0 +1,46 @@
+@model OverviewModel
+@using HeimevernetInnlevering1.Services.Overview
+@{
+    var publicActor = Model.PublicActor ?? new PublicActorOverview();
+}
+<div class="ov-row ov-row-2">
+    <article class="ov-card">
+        <h3>Behov jeg følger nå</h3>
+        @if (publicActor.MyNeeds.Count == 0) { <p class="ph-empty">Du har ikke meldt inn noen behov ennå.</p> }
+        else
+        {
+            <table class="ov-table">
+                <thead><tr><th>Behov</th><th>Prioritet</th><th>Status</th><th>Sist oppdatert</th></tr></thead>
+                <tbody>
+                @foreach (var row in publicActor.MyNeeds)
+                {
+                    <tr><td><strong>@row.Title</strong><small>@row.Subtitle</small></td><td><span class="ov-pill @row.BadgeClass">@row.Badge</span></td><td><span class="ov-pill @row.StatusBadgeClass">@row.StatusBadge</span></td><td>@OverviewHtml.Ago(row.Time)</td></tr>
+                }
+                </tbody>
+            </table>
+        }
+    </article>
+    <article class="ov-card">
+        <h3>Pågående hendelser i mitt område</h3>
+        @if (Model.Incidents.Count == 0) { <p class="ph-empty">Ingen pågående hendelser.</p> }
+        @foreach (var row in Model.Incidents)
+        {
+            <div class="ov-hcard @(row.BadgeClass == "c-red" ? "is-red" : "is-blue")">
+                <div class="ov-chips"><strong>@row.Title</strong><span class="ov-pill c-blue">Knyttet til meg</span></div>
+                <small>@row.Subtitle</small>
+                <div class="ov-chips"><a class="ov-btn" href="@row.Url">@row.ActionLabel</a><a class="ov-btn is-primary" href="@Url.Action("Registrer", "Behov")">Meld behov +</a></div>
+            </div>
+        }
+    </article>
+</div>
+<div class="ov-row ov-row-2">
+    <article class="ov-card">
+        <h3>Hva kan jeg gjøre nå?</h3>
+        <div class="ov-tiles ov-tiles-3">
+            <a class="ov-tile is-link" href="@Url.Action("Registrer", "Behov")"><span class="ov-ic">@OverviewHtml.Svg("plus")</span><strong>Meld nytt behov</strong><small>Registrer et nytt ressursbehov</small></a>
+            <a class="ov-tile is-link" href="@Url.Action("Map", "Home")"><span class="ov-ic">@OverviewHtml.Svg("map")</span><strong>Se kartet</strong><small>Oversikt over hendelser og ressurser</small></a>
+            <a class="ov-tile is-link" href="#kontakter" data-pn="kontakter"><span class="ov-ic">@OverviewHtml.Svg("users")</span><strong>Åpne kontaktliste</strong><small>Finn kontaktpersoner</small></a>
+        </div>
+    </article>
+    <partial name="_OverviewActivity" model="Model.RecentActivity" view-data='new ViewDataDictionary(ViewData) { ["Heading"] = "Siste oppdateringer fra dispatch", ["EmptyText"] = "Ingen oppdateringer ennå." }' />
+</div>

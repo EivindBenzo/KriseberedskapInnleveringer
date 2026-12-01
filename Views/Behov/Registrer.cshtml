@@ -82,9 +82,9 @@
                     <div class="form-group">
                         <label asp-for="Prioritet">Prioritet <span class="required">*</span></label>
                         <select asp-for="Prioritet" class="form-control">
-                            @foreach (var p in Statuser.Prioritet.Alle)
+                            @foreach (var p in EnumMetadata<NeedPriority>.All)
                             {
-                                <option value="@p" selected="@(Model.Prioritet == p)">@Statuser.Visning(p)</option>
+                                <option value="@p" selected="@(Model.Prioritet == p)">@p.Label()</option>
                             }
                         </select>
                     </div>

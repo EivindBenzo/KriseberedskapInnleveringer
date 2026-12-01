@@ -14,6 +14,9 @@ public sealed record ResourceFilter(string? Type = null, string? Query = null, s
 
 public static class ResourceQueries
 {
+    /// <summary>Flest ord i et søk som brukes; resten ignoreres så ett søk ikke blir en kjempestor spørring.</summary>
+    public const int MaxSearchWords = 6;
+
     /// <summary>Ressurser med type, eier og verifiseringer lastet, slik visningene trenger.</summary>
     public static IQueryable<Ressurs> WithDetails(IQueryable<Ressurs> ressurser) =>
         ressurser.Include(r => r.Ressurstype).Include(r => r.Eier).Include(r => r.Verifiseringer);
@@ -31,7 +34,7 @@ public static class ResourceQueries
         if (!string.IsNullOrWhiteSpace(filter.Query))
         {
             // Hvert ord må treffe navn, sted, type eller eier, så «rita ressurs» finner Ritas ressurser.
-            foreach (var ord in filter.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(6))
+            foreach (var ord in filter.Query.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(MaxSearchWords))
             {
                 var w = ord;
                 resources = resources.Where(r => r.Navn.Contains(w) || r.Stedsnavn.Contains(w) || r.Ressurstype!.Navn.Contains(w)

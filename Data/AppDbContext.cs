@@ -85,11 +85,25 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     }
 
     /// <summary>
-    /// Lager en CHECK-constraint som bare tillater de faste verdiene fra <see cref="Statuser"/>.
+    /// Lager en CHECK-constraint som bare tillater verdiene i enumen, lagret med DB-verdiene fra <see cref="DbValueAttribute"/>.
     /// Databasen håndhever da de samme reglene som appen, også for data som legges inn med SQL direkte.
     /// </summary>
-    private static string IListe(string kolonne, IEnumerable<string> verdier) =>
-        $"`{kolonne}` IN ({string.Join(", ", verdier.Select(v => "'" + v.Replace("'", "''") + "'"))})";
+    private static string IListe<TEnum>(string kolonne, IEnumerable<TEnum>? verdier = null) where TEnum : struct, Enum =>
+        $"`{kolonne}` IN ({string.Join(", ", (verdier ?? EnumMetadata<TEnum>.All).Select(v => "'" + v.DbValue().Replace("'", "''") + "'"))})";
+
+    /// <summary>Alle status-enumer lagres som tekst med samme verdier som før, slik at databasen er uendret.</summary>
+    protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+    {
+        configurationBuilder.Properties<IncidentStatus>().HaveConversion<DbValueConverter<IncidentStatus>>();
+        configurationBuilder.Properties<IncidentPriority>().HaveConversion<DbValueConverter<IncidentPriority>>();
+        configurationBuilder.Properties<NeedStatus>().HaveConversion<DbValueConverter<NeedStatus>>();
+        configurationBuilder.Properties<NeedPriority>().HaveConversion<DbValueConverter<NeedPriority>>();
+        configurationBuilder.Properties<ResourceStatus>().HaveConversion<DbValueConverter<ResourceStatus>>();
+        configurationBuilder.Properties<RequestResponse>().HaveConversion<DbValueConverter<RequestResponse>>();
+        configurationBuilder.Properties<AssignmentProgress>().HaveConversion<DbValueConverter<AssignmentProgress>>();
+        configurationBuilder.Properties<VerificationResult>().HaveConversion<DbValueConverter<VerificationResult>>();
+        configurationBuilder.Properties<AuditAction>().HaveConversion<DbValueConverter<AuditAction>>();
+    }
 
     private static void KonfigurerOppslagstabeller(ModelBuilder modelBuilder)
     {
@@ -128,8 +142,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("Hendelse", t =>
             {
-                t.HasCheckConstraint("CK_Hendelse_Status", IListe("Status", Statuser.Hendelse.Alle));
-                t.HasCheckConstraint("CK_Hendelse_Prioritet", IListe("Prioritet", Statuser.HendelsePrioritet.Alle));
+                t.HasCheckConstraint("CK_Hendelse_Status",                 IListe<IncidentStatus>("Status"));
+                t.HasCheckConstraint("CK_Hendelse_Prioritet", IListe<IncidentPriority>("Prioritet"));
                 t.HasCheckConstraint("CK_Hendelse_Koordinater",
                     "(`Breddegrad` IS NULL OR `Breddegrad` BETWEEN -90 AND 90) AND (`Lengdegrad` IS NULL OR `Lengdegrad` BETWEEN -180 AND 180)");
             });
@@ -139,7 +153,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             e.Property(h => h.Beskrivelse).HasColumnType("text");
             e.Property(h => h.Område).HasMaxLength(150).IsRequired();
             e.Property(h => h.Status).HasMaxLength(15).IsRequired();
-            e.Property(h => h.Prioritet).HasMaxLength(10).IsRequired().HasDefaultValue(Statuser.HendelsePrioritet.Medium);
+            e.Property(h => h.Prioritet).HasMaxLength(10).IsRequired().HasDefaultValue(IncidentPriority.Medium);
             e.Property(h => h.Breddegrad).HasPrecision(9, 6);
             e.Property(h => h.Lengdegrad).HasPrecision(9, 6);
             // Bruker 1 – 0..* Hendelse. Restrict: en bruker med data kan ikke slettes ved et uhell.
@@ -151,8 +165,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("Behov", t =>
             {
-                t.HasCheckConstraint("CK_Behov_Status", IListe("Status", Statuser.Behov.Alle));
-                t.HasCheckConstraint("CK_Behov_Prioritet", IListe("Prioritet", Statuser.Prioritet.Alle));
+                t.HasCheckConstraint("CK_Behov_Status",                 IListe<NeedStatus>("Status"));
+                t.HasCheckConstraint("CK_Behov_Prioritet", IListe<NeedPriority>("Prioritet"));
                 t.HasCheckConstraint("CK_Behov_Antall", "`Antall` > 0");
                 t.HasCheckConstraint("CK_Behov_Koordinater", "`Breddegrad` BETWEEN -90 AND 90 AND `Lengdegrad` BETWEEN -180 AND 180");
             });
@@ -186,9 +200,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("Ressurs", t =>
             {
-                t.HasCheckConstraint("CK_Ressurs_Status", IListe("Status", Statuser.Ressurs.Alle));
+                t.HasCheckConstraint("CK_Ressurs_Status", IListe<ResourceStatus>("Status"));
                 // Forbruksvarer kan gå tomme (0), men aldri under null. Reservert kan aldri være negativt.
                 t.HasCheckConstraint("CK_Ressurs_Antall", "`Antall` >= 0 AND `ReservertAntall` >= 0");
+            t.HasCheckConstraint("CK_Ressurs_Reservert", "`ReservertAntall` <= `Antall`");
                 t.HasCheckConstraint("CK_Ressurs_Periode", "`TilgjengeligTil` IS NULL OR `TilgjengeligTil` >= `TilgjengeligFra`");
                 t.HasCheckConstraint("CK_Ressurs_Koordinater", "`Breddegrad` BETWEEN -90 AND 90 AND `Lengdegrad` BETWEEN -180 AND 180");
             });
@@ -219,7 +234,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         modelBuilder.Entity<Verifisering>(e =>
         {
             e.ToTable("Verifisering", t => t.HasCheckConstraint("CK_Verifisering_Resultat",
-                IListe("Resultat", [Statuser.Resultat.Godkjent, Statuser.Resultat.Avvist])));
+                IListe<VerificationResult>("Resultat")));
             e.HasKey(v => v.VerifiseringID);
             e.Property(v => v.VerifisertAvID).HasColumnName("VerifisertAv");
             e.Property(v => v.Resultat).HasMaxLength(10).IsRequired();
@@ -240,7 +255,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("Forespørsel", t =>
             {
-                t.HasCheckConstraint("CK_Forespørsel_Svar", IListe("Svar", Statuser.Svar.Alle));
+                t.HasCheckConstraint("CK_Forespørsel_Svar", IListe<RequestResponse>("Svar"));
                 t.HasCheckConstraint("CK_Forespørsel_Antall", "`Antall` > 0");
             });
             e.HasKey(f => f.ForespørselID);
@@ -263,7 +278,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("Tildeling", t =>
             {
-                t.HasCheckConstraint("CK_Tildeling_Fremdrift", IListe("Fremdrift", Statuser.Fremdrift.Rekkefølge));
+                t.HasCheckConstraint("CK_Tildeling_Fremdrift", IListe<AssignmentProgress>("Fremdrift"));
                 t.HasCheckConstraint("CK_Tildeling_LevertAntall", "`LevertAntall` IS NULL OR `LevertAntall` > 0");
             });
             e.HasKey(t => t.TildelingID);

@@ -1,7 +1,9 @@
-using System.Security.Claims;
+﻿using System.Security.Claims;
 using HeimevernetInnlevering1.Data;
 using HeimevernetInnlevering1.Models;
 using HeimevernetInnlevering1.Services;
+using HeimevernetInnlevering1.Services.Overview;
+using HeimevernetInnlevering1.Repositories;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -55,6 +57,8 @@ public sealed class TestDatabase : IAsyncDisposable
         services.AddScoped<WorkflowService>();
         services.AddScoped<DashboardService>();
         services.AddScoped<ShellService>();
+        services.AddOverview();
+        services.AddMessagingRepositories();
         var provider = services.BuildServiceProvider();
 
         var test = new TestDatabase(baseConnection, database, provider);

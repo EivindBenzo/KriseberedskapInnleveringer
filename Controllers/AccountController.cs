@@ -1,16 +1,19 @@
-using HeimevernetInnlevering1.Data;
 using HeimevernetInnlevering1.Models;
+using HeimevernetInnlevering1.Services;
+using HeimevernetInnlevering1.Services.Overview;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using HeimevernetInnlevering1.Services;
-using Microsoft.EntityFrameworkCore;
 
 namespace HeimevernetInnlevering1.Controllers;
 
-public class AccountController(UserManager<Bruker> users, SignInManager<Bruker> signIn, ShellService shell) : Controller
+public class AccountController(UserManager<Bruker> users, SignInManager<Bruker> signIn, ShellService shell,
+    IProfileService profileService) : Controller
 {
     private const string LoginError = "Kunne ikke logge inn. Kontroller opplysningene eller prøv igjen senere.";
+
+    /// <summary>Største profilbilde som godtas (tegn i base64-teksten, omtrent 150 kB).</summary>
+    private const int MaxAvatarLength = 200_000;
 
     [AllowAnonymous, HttpGet]
     public IActionResult Login(string? returnUrl = null) =>
@@ -29,14 +32,19 @@ public class AccountController(UserManager<Bruker> users, SignInManager<Bruker> 
             return View(model);
         }
 
-        var result = await signIn.CheckPasswordSignInAsync(user, model.Password, lockoutOnFailure: true);
+        var result = await signIn.PasswordSignInAsync(user, model.Password, isPersistent: false, lockoutOnFailure: true);
+        if (result.RequiresTwoFactor)
+        {
+            // The app has no second-step page, so an account with two-factor enabled must not be signed in by password alone.
+            ModelState.AddModelError(string.Empty, "Kontoen krever tofaktorautentisering, som ikke er støttet ennå. Kontakt en administrator.");
+            return View(model);
+        }
         if (!result.Succeeded)
         {
             ModelState.AddModelError(string.Empty, LoginError);
             return View(model);
         }
 
-        await signIn.SignInAsync(user, isPersistent: false);
         return Url.IsLocalUrl(model.ReturnUrl) ? LocalRedirect(model.ReturnUrl!) : RedirectToAction("Dashboard", "Home");
     }
 
@@ -73,29 +81,20 @@ public class AccountController(UserManager<Bruker> users, SignInManager<Bruker> 
         return View(model);
     }
 
+    /// <summary>Profilsiden. Selve oversikten per rolle bygges av <see cref="IProfileService"/>.</summary>
     [Authorize, HttpGet]
-    public async Task<IActionResult> Profile([FromServices] ProfilService profil)
+    public async Task<IActionResult> Profile()
     {
         var user = await users.GetUserAsync(User);
         if (user is null) return RedirectToAction(nameof(Login));
 
         var roles = (await users.GetRolesAsync(user)).Where(AppRoles.All.Contains).ToList();
-        var model = new ProfileViewModel
-        {
-            Name = user.FulltNavn,
-            Email = user.Email ?? user.UserName ?? "Ikke oppgitt",
-            Phone = user.PhoneNumber,
-            Organisation = user.Organisasjon,
-            FirstName = user.Fornavn,
-            LastName = user.Etternavn,
-            HasAvatar = await users.GetAuthenticationTokenAsync(user, AvatarProvider, AvatarToken) is not null,
-            Roles = roles,
-            Ansvar = ProfilService.Ansvarsområde(roles),
-            Vakt = await users.GetAuthenticationTokenAsync(user, ShellService.Provider, ShellService.VaktToken) is { } v && ShellService.Vaktstatuser.Any(s => s.Verdi == v) ? v : "pa",
-            Varselvalg = ShellService.LesValg(await users.GetAuthenticationTokenAsync(user, ShellService.Provider, ShellService.VarselToken))
-        };
-        await profil.FyllInnAsync(model, user.Id, roles, Url);
-        return View(model);
+        var hasAvatar = await users.GetAuthenticationTokenAsync(user, AvatarProvider, AvatarToken) is not null;
+        var savedShift = await users.GetAuthenticationTokenAsync(user, ShellService.Provider, ShellService.VaktToken);
+        var shiftStatus = savedShift is not null && ShellService.Vaktstatuser.Any(s => s.Verdi == savedShift) ? savedShift : "pa";
+        var choices = ShellService.LesValg(await users.GetAuthenticationTokenAsync(user, ShellService.Provider, ShellService.VarselToken));
+
+        return View(await profileService.BuildAsync(user, roles, Url, hasAvatar, shiftStatus, choices));
     }
 
     // «Lagre endringer» på profilsiden: varselvalgene styrer hva bjellen viser (ShellService), og vaktstatus lagres på kontoen.
@@ -152,7 +151,7 @@ public class AccountController(UserManager<Bruker> users, SignInManager<Bruker> 
     }
 
     // Profilbildet lagres som et lite JPEG-bilde (nettleseren skalerer det ned) i Identity sin tokentabell.
-    private const string AvatarProvider = Brukerinnstillinger.Provider;
+    private const string AvatarProvider = "Profil";
     private const string AvatarToken = "Profilbilde";
     private const string JpegPrefix = "data:image/jpeg;base64,";
 
@@ -161,7 +160,7 @@ public class AccountController(UserManager<Bruker> users, SignInManager<Bruker> 
     {
         var user = await users.GetUserAsync(User);
         if (user is null) return RedirectToAction(nameof(Login));
-        if (bilde is not null && bilde.StartsWith(JpegPrefix, StringComparison.Ordinal) && bilde.Length < 200_000
+        if (bilde is not null && bilde.StartsWith(JpegPrefix, StringComparison.Ordinal) && bilde.Length < MaxAvatarLength
             && IsJpeg(bilde[JpegPrefix.Length..]))
         {
             await users.SetAuthenticationTokenAsync(user, AvatarProvider, AvatarToken, bilde);

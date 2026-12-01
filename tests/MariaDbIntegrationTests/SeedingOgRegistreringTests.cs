@@ -1,4 +1,4 @@
-using HeimevernetInnlevering1.Controllers;
+﻿using HeimevernetInnlevering1.Controllers;
 using HeimevernetInnlevering1.Data;
 using HeimevernetInnlevering1.Models;
 using Microsoft.AspNetCore.Http;
@@ -36,12 +36,30 @@ public class SeedingOgRegistreringTests
         Assert.Equal(ressurser, await test.Db.Ressurser.CountAsync());
     }
 
+    [Fact]
+    public async Task DemodataHolderReservasjonerInnenforLagerOgNegativeTallUteAvDatabasen()
+    {
+        await using var test = await TestDatabase.CreateAsync(demoData: true);
+
+        var overReservert = await test.Db.Ressurser.Where(r => r.ReservertAntall > r.Antall).Select(r => r.Navn).ToListAsync();
+        Assert.Empty(overReservert);
+
+        // A resource with an open request (pending, or accepted and not completed) must have something reserved.
+        var utenReservasjon = await test.Db.Forespørsler
+            .Where(f => (f.Svar == RequestResponse.Pending || f.Svar == RequestResponse.Accepted)
+                        && (f.Tildeling == null || f.Tildeling.Fullført == null)
+                        && f.Ressurs!.ReservertAntall <= 0)
+            .Select(f => f.Ressurs!.Navn).ToListAsync();
+        Assert.Empty(utenReservasjon);
+    }
+
     private static AccountController Account(TestDatabase test)
     {
         var services = test.Scope.ServiceProvider;
         var http = new DefaultHttpContext { RequestServices = services };
         return new AccountController(services.GetRequiredService<UserManager<Bruker>>(),
-            services.GetRequiredService<SignInManager<Bruker>>(), services.GetRequiredService<HeimevernetInnlevering1.Services.ShellService>())
+            services.GetRequiredService<SignInManager<Bruker>>(), services.GetRequiredService<HeimevernetInnlevering1.Services.ShellService>(),
+            services.GetRequiredService<HeimevernetInnlevering1.Services.Overview.IProfileService>())
         {
             ControllerContext = new ControllerContext { HttpContext = http },
             TempData = new TempDataDictionary(http, new NoTempData()),

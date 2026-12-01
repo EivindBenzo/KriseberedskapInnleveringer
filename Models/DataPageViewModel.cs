@@ -14,10 +14,10 @@ public class DataPageViewModel
 public class ResourceHistoryEntry
 {
     public int? ResourceId { get; init; }
-    public string Action { get; init; } = string.Empty;
+    public AuditAction Action { get; init; }
     public string Description { get; init; } = string.Empty;
     public string Actor { get; init; } = string.Empty;
     public DateTime OccurredAtUtc { get; init; }
 }
 
-public record ResourceActivity(string Action, string Description, DateTime OccurredAtUtc);
+public record ResourceActivity(AuditAction Action, string Description, DateTime OccurredAtUtc);

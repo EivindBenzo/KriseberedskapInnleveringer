@@ -2,7 +2,7 @@
 @using HeimevernetInnlevering1.Models
 @{
     var need = Model.Need;
-    var akutt = need.Prioritet == Statuser.Prioritet.Akutt;
+    var akutt = need.Prioritet == NeedPriority.Urgent;
     double Km(Ressurs r)
     {
         const double R = 6371;
@@ -27,7 +27,7 @@
             <button type="button" class="as-x" data-dc-close aria-label="Lukk">&times;</button>
         </header>
         <div class="as-body">
-            <div class="as-need"><div><strong>@need.Behovstype?.Navn</strong><span>📍 @need.Stedsnavn</span></div><span class="dc-pill">@Statuser.Visning(need.Prioritet)</span></div>
+            <div class="as-need"><div><strong>@need.Behovstype?.Navn</strong><span>📍 @need.Stedsnavn</span></div><span class="dc-pill">@need.Prioritet.Label()</span></div>
             <div class="as-qtybox"><span>Behov: <b class="dc-q-name">@need.Behovstype?.Navn</b></span><span class="dc-q-sep"></span><span>Mangler: <b class="dc-q-num">@need.Mangler.ToString("0.##")</b> <em class="dc-unit" data-as-unit>@førsteEnhet</em> <small>av @need.Antall.ToString("0.##") <span data-as-unit>@førsteEnhet</span></small></span></div>
             @if (!string.IsNullOrWhiteSpace(need.Beskrivelse)) { <p class="as-desc">@need.Beskrivelse</p> }
             @if (liste.Count == 0)

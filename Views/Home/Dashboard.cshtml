@@ -11,10 +11,10 @@
     // Etter en handling sendes brukeren tilbake til samme element på siden (#anker), så siden ikke hopper til toppen.
     string Tilbake(string anker) => Url.Action("Dashboard", "Home") + "#" + anker;
     var now = DateTime.UtcNow;
-    string PriorityChip(string p) => p == Statuser.Prioritet.Akutt ? "status-critical" : "";
+    string PriorityChip(NeedPriority p) => p == NeedPriority.Urgent ? "status-critical" : "";
     string ResourceChip(Ressurs r) => r.Status switch
     {
-        Statuser.Ressurs.Tilgjengelig => "status-positive", Statuser.Ressurs.Avvist => "status-critical", _ => "status-warning"
+        ResourceStatus.Available => "status-positive", ResourceStatus.Rejected => "status-critical", _ => "status-warning"
     };
     string Stamp(DateTime value) => value.ToString("dd.MM.yyyy HH:mm") + " UTC";
     string Tittel(Behov b) => $"{b.Behovstype?.Navn} · {b.Stedsnavn}";
@@ -40,10 +40,10 @@
             : "<path d='m7.5 4.3 9 5.2M21 8v8a2 2 0 0 1-1 1.7l-7 4a2 2 0 0 1-2 0l-7-4A2 2 0 0 1 3 16V8a2 2 0 0 1 1-1.7l7-4a2 2 0 0 1 2 0l7 4A2 2 0 0 1 21 8z'/><path d='m3.3 7 8.7 5 8.7-5M12 22V12'/>";
         return "<svg viewBox='0 0 24 24' width='24' height='24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'>" + d + "</svg>";
     }
-    var providerAttention = Model.OwnResources.Count(r => r.Status is Statuser.Ressurs.VenterPåVerifisering or Statuser.Ressurs.Avvist);
-    var pendingIncoming = Model.IncomingRequests.Count(f => f.Svar == Statuser.Svar.Venter);
-    var pendingDispatch = Model.Requests.Count(f => f.Svar == Statuser.Svar.Venter) + Model.VerificationQueue.Count;
-    var publicInProgress = Model.Needs.Count(n => n.Status is Statuser.Behov.Ny or Statuser.Behov.Vurderes);
+    var providerAttention = Model.OwnResources.Count(r => r.Status is ResourceStatus.PendingVerification or ResourceStatus.Rejected);
+    var pendingIncoming = Model.IncomingRequests.Count(f => f.Svar == RequestResponse.Pending);
+    var pendingDispatch = Model.Requests.Count(f => f.Svar == RequestResponse.Pending) + Model.VerificationQueue.Count;
+    var publicInProgress = Model.Needs.Count(n => n.Status is NeedStatus.New or NeedStatus.UnderReview);
     var displayName = Model.CurrentUserName;
     var nextStep = provider
         ? pendingIncoming > 0 ? "Svar på forespørslene som venter på ressursene dine." : "Kontroller at ressursene dine er klare til bruk."
@@ -104,7 +104,7 @@ else
         <span class="dashboard-action-icon" aria-hidden="true">↗</span><span><strong>Under behandling</strong><small>Venter på vurdering eller ressurs</small></span><span class="dashboard-action-count">@publicInProgress</span>
     </button>
     <button type="button" class="dashboard-action dashboard-action-urgent" data-dashboard-target="urgent" aria-expanded="false">
-        <span class="dashboard-action-icon" aria-hidden="true">!</span><span><strong>Akutte behov</strong><small>Behov med høyeste prioritet</small></span><span class="dashboard-action-count">@Model.Needs.Count(n => n.Prioritet == Statuser.Prioritet.Akutt && n.Status != Statuser.Behov.Løst)</span>
+        <span class="dashboard-action-icon" aria-hidden="true">!</span><span><strong>Akutte behov</strong><small>Behov med høyeste prioritet</small></span><span class="dashboard-action-count">@Model.Needs.Count(n => n.Prioritet == NeedPriority.Urgent && n.Status != NeedStatus.Resolved)</span>
     </button>
 
 }
@@ -153,7 +153,7 @@ else
         <p class="empty-state">Ingen forespørsler venter på ditt svar.</p>
     }
     <div class="dc-grid">
-    @foreach (var request in Model.IncomingRequests.Where(f => f.Svar == Statuser.Svar.Venter))
+    @foreach (var request in Model.IncomingRequests.Where(f => f.Svar == RequestResponse.Pending))
     {
         var behov = request.Behov!;
         <article id="innkommende-@request.ForespørselID" class="dc-card dc-assign is-orange fq-card">
@@ -174,7 +174,7 @@ else
                     </div>
                 </div>
                 <div class="dc-more" hidden>
-                    <div class="dc-chips"><span class="status-badge @PriorityChip(behov.Prioritet)">@Statuser.Visning(behov.Prioritet)</span>@if (behov.Frist is DateTime frist) { <span class="status-badge">Frist @Stamp(frist)</span> }</div>
+                    <div class="dc-chips"><span class="status-badge @PriorityChip(behov.Prioritet)">@behov.Prioritet.Label()</span>@if (behov.Frist is DateTime frist) { <span class="status-badge">Frist @Stamp(frist)</span> }</div>
                     <p class="dc-desc">@behov.Beskrivelse</p>
                     <input name="reason" maxlength="1000" class="dc-reason" placeholder="Kommentar (valgfritt)" aria-label="Kommentar" />
                     @await Html.PartialAsync("_Timeline", Model.RequestTimeline.GetValueOrDefault(request.ForespørselID))
@@ -184,7 +184,7 @@ else
     }
     </div>
 
-    @{ var besvarte = Model.IncomingRequests.Where(f => f.Svar != Statuser.Svar.Venter).ToList(); }
+    @{ var besvarte = Model.IncomingRequests.Where(f => f.Svar != RequestResponse.Pending).ToList(); }
     <div class="dc-head dc-sub"><h2 id="besvarte-foresporsler">Fullførte og besvarte forespørsler <span class="count-badge">@besvarte.Count</span></h2></div>
     @if (besvarte.Count == 0)
     {
@@ -194,14 +194,14 @@ else
     @foreach (var request in besvarte)
     {
         var behov = request.Behov!;
-        var ok = request.Svar == Statuser.Svar.Godtatt;
+        var ok = request.Svar == RequestResponse.Accepted;
         <article id="innkommende-@request.ForespørselID" class="dc-card dc-assign dc-done @(ok ? "is-green" : "is-red")">
             <div class="dc-top">
                 <i class="dc-ico" aria-hidden="true">@(ok ? "✓" : "✕")</i>
                 <div class="dc-title"><strong>@request.Ressurs!.Navn</strong><span>📍 @Tittel(behov)</span></div>
                 <div class="dc-btns"><button type="button" class="dc-ghost" data-dc-toggle>Historikk</button></div>
             </div>
-            <div class="dc-chips"><span class="status-badge @(ok ? "status-positive" : "status-critical")">✓ @Statuser.Visning(request.Svar)</span><span class="status-badge @PriorityChip(behov.Prioritet)">@Statuser.Visning(behov.Prioritet)</span></div>
+            <div class="dc-chips"><span class="status-badge @(ok ? "status-positive" : "status-critical")">✓ @request.Svar.Label()</span><span class="status-badge @PriorityChip(behov.Prioritet)">@behov.Prioritet.Label()</span></div>
             <p class="dc-desc">@behov.Beskrivelse</p>
             <div class="dc-more" hidden>@await Html.PartialAsync("_Timeline", Model.RequestTimeline.GetValueOrDefault(request.ForespørselID))</div>
         </article>
@@ -241,9 +241,9 @@ else
                 <select id="ownResourceStatus">
 
                     <option value="">Alle statuser</option>
-                    @foreach (var s in Statuser.Ressurs.Alle)
+                    @foreach (var s in EnumMetadata<ResourceStatus>.All)
                     {
-                        <option value="@s">@Statuser.Visning(s)</option>
+                        <option value="@s.DbValue()">@s.Label()</option>
                     }
                 </select>
             </div>
@@ -276,14 +276,14 @@ else
                 
                
                 <article id="min-ressurs-@resource.RessursID"
-                         class="dc-card dc-assign @(resource.Status == Statuser.Ressurs.Utilgjengelig ? "is-unavailable" : "")"
-                                         data-sort-status="@resource.Status"
+                         class="dc-card dc-assign @(resource.Status == ResourceStatus.Unavailable ? "is-unavailable" : "")"
+                                         data-sort-status="@resource.Status.DbValue()"
                          data-sort-name="@resource.Navn"
                          data-sort-created="@resource.Registrert.ToString("O")"
-                         data-is-available="@(resource.Status == Statuser.Ressurs.Tilgjengelig ? "true" : "false")"
-                         data-is-unavailable="@(resource.Status == Statuser.Ressurs.Utilgjengelig ? "true" : "false")"
+                         data-is-available="@(resource.Status == ResourceStatus.Available ? "true" : "false")"
+                         data-is-unavailable="@(resource.Status == ResourceStatus.Unavailable ? "true" : "false")"
                          data-resource-type="@(resource.Ressurstype?.Navn ?? "")"
-                         data-resource-status="@resource.Status"
+                         data-resource-status="@resource.Status.DbValue()"
                          >
 
 
@@ -292,12 +292,12 @@ else
                 <i class="dc-ico" aria-hidden="true">@rikon</i>
                 <div class="dc-title"><strong>@resource.Navn</strong><span>📍 @resource.Ressurstype?.Navn · @resource.Stedsnavn</span></div>
                 <div class="dc-btns">
-                    @if (resource.Status is Statuser.Ressurs.Tilgjengelig or Statuser.Ressurs.Utilgjengelig)
+                    @if (resource.Status is ResourceStatus.Available or ResourceStatus.Unavailable)
                     {
-                        var settTilgjengelig = resource.Status == Statuser.Ressurs.Utilgjengelig;
+                        var settTilgjengelig = resource.Status == ResourceStatus.Unavailable;
                         <button type="submit" form="av-@resource.RessursID" class="dc-primary">@(settTilgjengelig ? "Sett tilgjengelig" : "Sett utilgjengelig")</button>
                     }
-                    @if (!Statuser.Ressurs.Opptatt.Contains(resource.Status))
+                    @if (!StatusGroups.BusyResources.Contains(resource.Status))
                     {
                         <a asp-action="Edit" asp-route-id="@resource.RessursID" class="dc-ghost dc-link-btn">Rediger</a>
                     }
@@ -305,24 +305,24 @@ else
                 </div>
             </div>
             <div class="dc-chips">
-                <span class="status-badge @ResourceChip(resource)">@Statuser.Visning(resource.Status)</span>
+                <span class="status-badge @ResourceChip(resource)">@resource.Status.Label()</span>
                 @if (status.Verification != status.Lifecycle)
                 {
                     <span class="status-badge @(status.Verification == "Godkjent" ? "status-positive" : "status-warning")">@status.Verification</span>
                 }
             </div>
             <div class="dc-foot"><span><strong>@resource.TilgjengeligAntall.ToString("0.##") @resource.Enhet</strong> av @resource.Antall.ToString("0.##")@(resource.ReservertAntall > 0 ? $" · {resource.ReservertAntall:0.##} reservert" : "")</span><span>@(resource.ErForbruksvare ? "Forbruksvare" : "Returneres")</span></div>
-            @if (resource.Status == Statuser.Ressurs.VenterPåVerifisering)
+            @if (resource.Status == ResourceStatus.PendingVerification)
             {
                 <p class="dc-desc">Ressursen er ikke synlig for dispatch før den er verifisert.</p>
             }
-            @if (resource.Status == Statuser.Ressurs.Avvist && sisteAvvisning?.Begrunnelse is string grunn)
+            @if (resource.Status == ResourceStatus.Rejected &&  sisteAvvisning?.Begrunnelse is string grunn)
             {
                 <p class="dc-desc"><strong>Avvist:</strong> @grunn</p>
             }
             <form id="av-@resource.RessursID" asp-controller="Operations" asp-action="Availability" method="post" hidden>
                 <input type="hidden" name="id" value="@resource.RessursID" />
-                <input type="hidden" name="available" value="@(resource.Status == Statuser.Ressurs.Utilgjengelig ? "true" : "false")" />
+                <input type="hidden" name="available" value="@(resource.Status == ResourceStatus.Unavailable ? "true" : "false")" />
                 <input type="hidden" name="returnUrl" value="@Tilbake("min-ressurs-" + resource.RessursID)" />
             </form>
             <div class="dc-more" hidden>
@@ -343,16 +343,16 @@ else
         <p class="empty-state">Alle ressursene dine er enten klare eller har et aktivt oppdrag.</p>
     }
     <div class="dc-grid">
-    @foreach (var resource in Model.OwnResources.Where(r => r.Status is Statuser.Ressurs.VenterPåVerifisering or Statuser.Ressurs.Avvist))
+    @foreach (var resource in Model.OwnResources.Where(r => r.Status is ResourceStatus.PendingVerification or ResourceStatus.Rejected))
     {
-        <article class="dc-card dc-assign @(resource.Status == Statuser.Ressurs.Avvist ? "is-red" : "is-orange")">
+        <article class="dc-card dc-assign @(resource.Status == ResourceStatus.Rejected ? "is-red" : "is-orange")">
             <div class="dc-top">
                 <i class="dc-ico" aria-hidden="true">@TypeIkon(resource.Ressurstype?.Navn)</i>
                 <div class="dc-title"><strong>@resource.Navn</strong><span>📍 @resource.Ressurstype?.Navn · @resource.Stedsnavn</span></div>
                 <div class="dc-btns"><a asp-action="Edit" asp-route-id="@resource.RessursID" class="dc-primary dc-link-btn">Åpne ressurs</a></div>
             </div>
-            <div class="dc-chips"><span class="status-badge @(resource.Status == Statuser.Ressurs.Avvist ? "status-critical" : "status-warning")">@Statuser.Visning(resource.Status)</span></div>
-            <p class="dc-desc">@(resource.Status == Statuser.Ressurs.VenterPåVerifisering
+            <div class="dc-chips"><span class="status-badge             @(resource.Status == ResourceStatus.Rejected ? "status-critical" : "status-warning")">@resource.Status.Label()</span></div>
+                        <p class="dc-desc">@(resource.Status == ResourceStatus.PendingVerification
                 ? "Dispatch må verifisere ressursen før den kan forespørres."
                 : "Kontroller opplysningene og rediger ressursen før den sendes inn på nytt.")</p>
         </article>
@@ -420,13 +420,13 @@ else
                 <i class="dc-ico" aria-hidden="true">@TypeIkon(need.Behovstype?.Navn)</i>
                 <div class="dc-title"><strong>@need.Behovstype?.Navn</strong><span>📍 @need.Stedsnavn</span></div>
                 <div class="dc-btns">
-                    @if (need.Status is Statuser.Behov.Ny or Statuser.Behov.Vurderes)
+                    @if (need.Status is NeedStatus.New or NeedStatus.UnderReview)
                     {
                         <button type="button" class="dc-primary" data-dc-dialog="assign-@need.BehovID">Tildel ressurs (@matches.Count) ›</button>
                     }
                 </div>
             </div>
-            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)">@Statuser.Visning(need.Prioritet)</span><span class="status-badge">@Statuser.Visning(need.Status)</span></div>
+            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)">            @need.Prioritet.Label()</span><span class="status-badge">@need.Status.Label()</span></div>
             <p class="dc-desc">@need.Beskrivelse</p>
             <div class="need-facts"><span>Antall: <strong>@need.Antall stk</strong></span>@if (need.Frist is DateTime frist) { <span>📅 Frist: <strong>@Stamp(frist)</strong></span> }@if (need.Hendelse is Hendelse h) { <em class="need-incident">@h.Navn</em> }</div>
             <div class="need-contact"><span>👤 @need.Kontaktperson</span><span>📞 @need.Kontakttelefon</span></div>
@@ -441,23 +441,23 @@ else
         <p class="empty-state">Ingen forespørsler venter på svar eller tildeling.</p>
     }
     <div class="dc-grid">
-    @foreach (var request in Model.Requests.OrderBy(r => r.Svar == Statuser.Svar.Godtatt ? 0 : 1))
+    @foreach (var request in Model.Requests.OrderBy(r => r.Svar == RequestResponse.Accepted ? 0 : 1))
     {
-        <article id="foresporsel-@request.ForespørselID" class="dc-card dc-assign @(request.Svar == Statuser.Svar.Venter ? "is-orange" : "is-green")">
+        <article id="foresporsel-@request.ForespørselID" class="dc-card dc-assign @(request.Svar == RequestResponse.Pending ? "is-orange" : "is-green")">
             <div class="dc-top">
                 <i class="dc-ico" aria-hidden="true">@TypeIkon(request.Ressurs!.Ressurstype?.Navn)</i>
                 <div class="dc-title"><strong>@request.Ressurs!.Navn</strong><span>📍 → @request.Behov!.Stedsnavn</span></div>
                 <div class="dc-btns">
-                    @if (request.Svar == Statuser.Svar.Godtatt)
+                    @if (request.Svar == RequestResponse.Accepted)
                     {
                         <button type="submit" form="al-@request.ForespørselID" class="dc-primary">Opprett tildeling</button>
                     }
                     <button type="button" class="dc-ghost" data-dc-toggle>Detaljer</button>
                 </div>
             </div>
-            <div class="dc-chips"><span class="status-badge @(request.Svar == Statuser.Svar.Venter ? "status-warning" : "status-positive")">@Statuser.Visning(request.Svar)</span></div>
+            <div class="dc-chips"><span class="status-badge @(request.Svar == RequestResponse.Pending ? "status-warning" : "status-positive")">@request.Svar.Label()</span></div>
             <div class="dc-foot"><span><strong>@request.Antall.ToString("0.##") @request.Ressurs!.Enhet</strong></span><span>Sendt @Stamp(request.Sendt)</span></div>
-            @if (request.Svar == Statuser.Svar.Godtatt)
+            @if (request.Svar == RequestResponse.Accepted)
             {
                 <form id="al-@request.ForespørselID" asp-controller="Operations" asp-action="Allocate" method="post" hidden>
                     <input type="hidden" name="id" value="@request.ForespørselID" />
@@ -526,19 +526,19 @@ else
     <div class="dc-grid">
     @foreach (var assignment in Model.Assignments)
     {
-        var steg = Array.IndexOf(Statuser.Fremdrift.Rekkefølge, assignment.Fremdrift);
+        var steg = StatusGroups.AssignmentSteps.ToList().IndexOf(assignment.Fremdrift);
         var next = WorkflowTransitions.NextAssignmentStep(assignment.Fremdrift);
         var res = assignment.Forespørsel!.Ressurs!;
         var tn = (res.Ressurstype?.Navn ?? "").ToLowerInvariant();
         var ikon = tn.Contains("generator") ? "⚡" : tn.Contains("kjøretøy") ? "🚗" : tn.Contains("personell") ? "👥" : tn.Contains("drone") ? "🛸" : tn.Contains("maskin") ? "🚜" : "📦";
-        var handling = next switch { Statuser.Fremdrift.PåVei => "Registrer avgang", Statuser.Fremdrift.Fremme => "Registrer ankomst", Statuser.Fremdrift.Fullført => "Bekreft levering", _ => "" };
+        var handling = next switch { AssignmentProgress.EnRoute => "Registrer avgang", AssignmentProgress.Arrived => "Registrer ankomst", AssignmentProgress.Completed => "Bekreft levering", _ => "" };
         var antallTekst = assignment.Forespørsel.Antall.ToString("0.##") + " " + res.Enhet;
         var inv = System.Globalization.CultureInfo.InvariantCulture;
         <article id="tildeling-@assignment.TildelingID" class="dc-card dc-assign dc-act ta-card ta-s@(steg)">
             <aside class="ta-side" style="--p:@((steg + 1) * 25)">
                 <div class="ta-ring"><div class="ta-ring-in">
                     <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">@Html.Raw(steg == 0 ? "<rect x='8' y='2' width='8' height='4' rx='1'/><path d='M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2'/>" : steg == 1 ? "<path d='M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2'/><path d='M15 18H9'/><path d='M19 18h2a1 1 0 0 0 1-1v-3.7a1 1 0 0 0-.2-.6l-3.4-4.3a1 1 0 0 0-.8-.4H14'/><circle cx='17' cy='18' r='2'/><circle cx='7' cy='18' r='2'/>" : steg == 2 ? "<path d='M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0z'/><circle cx='12' cy='10' r='3'/>" : "<path d='M20 6 9 17l-5-5'/>")</svg>
-                    <strong>@Statuser.Visning(assignment.Fremdrift)</strong>
+                    <strong>@assignment.Fremdrift.Label()</strong>
                     <small>@(steg + 1) av 4 steg</small>
                 </div></div>
             </aside>
@@ -548,9 +548,9 @@ else
                 <div class="dc-title"><strong>@res.Navn</strong><span>📍 @assignment.Forespørsel.Behov!.Stedsnavn</span></div>
             </div>
             <ol class="dc-steps" aria-label="Fremdrift">
-                @for (var i = 0; i < Statuser.Fremdrift.Rekkefølge.Length; i++)
+                @for (var i = 0; i < StatusGroups.AssignmentSteps.Count; i++)
                 {
-                    <li class="@(i < steg ? "is-done" : i == steg ? "is-now" : "")"><b>@if (i < steg) { <text>✓</text> } else if (i == steg) { @Html.Raw(StegIkon(i)) }</b><span>@Statuser.Visning(Statuser.Fremdrift.Rekkefølge[i])</span></li>
+                    <li class="@(i < steg ? "is-done" : i == steg ? "is-now" : "")"><b>@if (i < steg) { <text>✓</text> } else if (i == steg) { @Html.Raw(StegIkon(i)) }</b><span>@StatusGroups.AssignmentSteps[i].Label()</span></li>
                 }
             </ol>
             <div class="dc-foot dc-facts">
@@ -571,7 +571,7 @@ else
                     <input type="hidden" name="returnUrl" value="@Tilbake("tildeling-" + assignment.TildelingID)" />
                     <label>Forventet fremme <input type="datetime-local" name="expectedArrival" value="@assignment.ForventetFremme?.ToString("yyyy-MM-ddTHH:mm")" /></label>
                     <label>Mottakskontakt <input name="receivingContact" maxlength="150" value="@assignment.Mottakskontakt" /></label>
-                    @if (next == Statuser.Fremdrift.Fullført)
+                    @if (next == AssignmentProgress.Completed)
                     {
                         <label>Levert antall <input type="number" name="deliveredQuantity" min="0.01" max="@assignment.Forespørsel.Antall.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" step="0.01" value="@assignment.Forespørsel.Antall.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)" required /></label>
                         <label>Avvik (valgfritt) <input name="deviation" maxlength="1000" /></label>
@@ -607,7 +607,7 @@ else
     <div class="dashboard-stats">
         <div><strong>@Model.ActiveIncidents.Count</strong><span>aktive hendelser</span></div>
         <div><strong>@(Model.OpenNeeds.Count + Model.UrgentNeeds.Count)</strong><span>åpne behov</span></div>
-        <div><strong>@Model.Requests.Count(f => f.Svar == Statuser.Svar.Venter)</strong><span>venter på svar</span></div>
+        <div><strong>@Model.Requests.Count(f => f.Svar == RequestResponse.Pending)</strong><span>venter på svar</span></div>
         <div><strong>@Model.Assignments.Count</strong><span>aktive tildelinger</span></div>
     </div>
     <div class="dc-head"><h2 id="hendelser">Aktive hendelser <span class="count-badge">@Model.ActiveIncidents.Count</span></h2>
@@ -646,7 +646,7 @@ else
                 <i class="dc-ico" aria-hidden="true">@TypeIkon(need.Behovstype?.Navn)</i>
                 <div class="dc-title"><strong>@need.Behovstype?.Navn</strong><span>📍 @need.Stedsnavn</span></div>
             </div>
-            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)">@Statuser.Visning(need.Prioritet)</span><span class="status-badge">@Statuser.Visning(need.Status)</span></div>
+            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)">            @need.Prioritet.Label()</span><span class="status-badge">@need.Status.Label()</span></div>
             <p class="dc-desc">@need.Beskrivelse</p>
             <div class="need-facts"><span>Mangler: <strong>@need.Mangler av @need.Antall stk</strong></span>@if (need.Frist is DateTime frist) { <span>📅 Frist: <strong>@Stamp(frist)</strong></span> }@if (need.Hendelse is Hendelse h) { <em class="need-incident">@h.Navn</em> }</div>
             <div class="need-contact"><span>👤 @need.Kontaktperson</span><span>📞 @need.Kontakttelefon</span></div>
@@ -669,7 +669,7 @@ else
                 <i class="dc-ico" aria-hidden="true">@TypeIkon(need.Behovstype?.Navn)</i>
                 <div class="dc-title"><strong>@need.Behovstype?.Navn</strong><span>📍 @need.Stedsnavn</span></div>
             </div>
-            <div class="dc-chips"><span class="status-badge status-critical">Akutt</span><span class="status-badge">@Statuser.Visning(need.Status)</span></div>
+            <div class="dc-chips"><span class="status-badge status-critical">Akutt</span><span class="status-badge">@need.Status.Label()</span></div>
             <p class="dc-desc">@need.Beskrivelse</p>
             <div class="dc-foot"><span><strong>Antall: @need.Antall</strong></span><span>Registrert @Stamp(need.Registrert)@(need.Hendelse is Hendelse h ? " · " + h.Navn : "")</span></div>
         </article>
@@ -697,10 +697,14 @@ else
             }
 
             @{
-                string NeedKey(Behov n) => n.Status == Statuser.Behov.Løst ? "løst"
-                    : n.Dekket >= n.Antall ? "tildelt"
-                    : n.Dekket > 0 ? "delvis"
-                    : n.Status == Statuser.Behov.Vurderes ? "vurderes" : "ny";
+                string NeedKey(Behov n) => n.Status switch
+                {
+                    NeedStatus.Resolved => "løst",
+                    _ when n.Dekket >= n.Antall => "tildelt",
+                    _ when n.Dekket > 0 => "delvis",
+                    NeedStatus.UnderReview => "vurderes",
+                    _ => "ny"
+                };
                 string NeedLabel(string k) => k switch { "løst" => "Løst", "tildelt" => "Tildelt", "delvis" => "Delvis tildelt", "vurderes" => "Under behandling", _ => "Sendt inn" };
                 string NeedDesc(string k) => k switch { "løst" => "Behovet er løst.", "tildelt" => "Hele behovet er dekt.", "delvis" => "Deler av behovet er dekt.", "vurderes" => "Dispatch vurderer behovet.", _ => "Venter på behandling." };
                 var tabs = new (string Key, string Label)[] { ("", "Alle"), ("ny", "Sendt inn"), ("vurderes", "Under behandling"), ("delvis", "Delvis tildelt"), ("tildelt", "Tildelt"), ("løst", "Løst") };
@@ -737,9 +741,9 @@ else
                     var dekket = (int)Math.Min(need.Antall, Math.Floor(need.Dekket));
                     var pct = need.Antall > 0 ? dekket * 100 / need.Antall : 0;
                     <article id="behov-@need.BehovID"
-                             class="mb-row mb-card @(need.Prioritet == Statuser.Prioritet.Akutt ? "mb-row-urgent" : "") mb-s-@nk"
+                             class="mb-row mb-card @(need.Prioritet == NeedPriority.Urgent ? "mb-row-urgent" : "") mb-s-@nk"
                              data-need-type="@need.Behovstype?.Navn"
-                             data-need-priority="@need.Prioritet"
+                             data-need-priority="@need.Prioritet.DbValue()"
                              data-need-status="@nk"
                              data-need-qty="@need.Antall"
                              data-need-deadline="@(need.Frist?.ToString("O"))"
@@ -764,8 +768,8 @@ else
         </section>
 
         @foreach (var (panelKey, panelTitle, panelEmpty, panelNeeds) in new (string, string, string, List<Behov>)[] {
-            ("requests", "Under behandling", "Ingen av behovene dine er under behandling akkurat nå.", Model.Needs.Where(n => n.Status is Statuser.Behov.Ny or Statuser.Behov.Vurderes).ToList()),
-            ("urgent", "Akutte behov", "Du har ingen akutte behov som venter.", Model.Needs.Where(n => n.Prioritet == Statuser.Prioritet.Akutt && n.Status != Statuser.Behov.Løst).ToList()) })
+            ("requests", "Under behandling", "Ingen av behovene dine er under behandling akkurat nå.",             Model.Needs.Where(n => n.Status is NeedStatus.New or NeedStatus.UnderReview).ToList()),
+                        ("urgent", "Akutte behov", "Du har ingen akutte behov som venter.", Model.Needs.Where(n => n.Prioritet == NeedPriority.Urgent && n.Status != NeedStatus.Resolved).ToList()) })
         {
             <section class="dashboard-panel dc-panel" data-dashboard-panel="@panelKey" hidden>
                 <div class="dc-head"><h2>@panelTitle <span class="count-badge">@panelNeeds.Count</span></h2>
@@ -796,9 +800,9 @@ else
                     var nk = NeedKey(need);
                     var dekket = (int)Math.Min(need.Antall, Math.Floor(need.Dekket));
                     var pct = need.Antall > 0 ? dekket * 100 / need.Antall : 0;
-                    <article class="mb-row mb-card @(need.Prioritet == Statuser.Prioritet.Akutt ? "mb-row-urgent" : "") mb-s-@nk"
+                    <article class="mb-row mb-card @(need.Prioritet == NeedPriority.Urgent ? "mb-row-urgent" : "") mb-s-@nk"
                              data-need-type="@need.Behovstype?.Navn"
-                             data-need-priority="@need.Prioritet"
+                             data-need-priority="@need.Prioritet.DbValue()"
                              data-need-qty="@need.Antall"
                              data-need-deadline="@(need.Frist?.ToString("O"))"
                              data-need-search="@($"{need.Behovstype?.Navn} {need.Stedsnavn} {need.Beskrivelse} {NeedLabel(nk)}".ToLowerInvariant())"

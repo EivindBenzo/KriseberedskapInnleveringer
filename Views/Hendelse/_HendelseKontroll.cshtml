@@ -6,18 +6,18 @@
         <form asp-action="Prioritet" asp-route-id="@Model.HendelseID" method="post">
             <label>Prioritet
                 <select name="prioritet" onchange="this.form.submit()">
-                    <option value="lav" selected="@(Model.Prioritet == "lav")">Lav prioritet</option>
-                    <option value="medium" selected="@(Model.Prioritet == "medium")">Medium prioritet</option>
-                    <option value="høy" selected="@(Model.Prioritet == "høy")">Høy prioritet</option>
+                    <option value="@IncidentPriority.Low" selected="@(Model.Prioritet == IncidentPriority.Low)">Lav prioritet</option>
+                    <option value="@IncidentPriority.Medium" selected="@(Model.Prioritet == IncidentPriority.Medium)">Medium prioritet</option>
+                    <option value="@IncidentPriority.High" selected="@(Model.Prioritet == IncidentPriority.High)">Høy prioritet</option>
                 </select>
             </label>
         </form>
         <form asp-action="Status" asp-route-id="@Model.HendelseID" method="post">
             <label>Status
                 <select name="status" onchange="this.form.submit()">
-                    <option value="planlagt" selected="@(Model.Status == Statuser.Hendelse.Planlagt)">Planlagt</option>
-                    <option value="aktiv" selected="@(Model.Status == Statuser.Hendelse.Aktiv)">Pågår</option>
-                    <option value="avsluttet" selected="@(Model.Status == Statuser.Hendelse.Avsluttet)">Avsluttet</option>
+                    <option value="@IncidentStatus.Planned" selected="@(Model.Status == IncidentStatus.Planned)">Planlagt</option>
+                    <option value="@IncidentStatus.Active" selected="@(Model.Status == IncidentStatus.Active)">Pågår</option>
+                    <option value="@IncidentStatus.Ended" selected="@(Model.Status == IncidentStatus.Ended)">Avsluttet</option>
                 </select>
             </label>
         </form>

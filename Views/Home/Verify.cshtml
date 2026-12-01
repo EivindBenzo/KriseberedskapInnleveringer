@@ -8,15 +8,15 @@
     var now = DateTime.UtcNow;
     var valgtBy = (string?)ViewBag.City ?? "";
     var typer = (ViewBag.Ressurstyper as List<string>) ?? HeimevernetInnlevering1.Data.SeedData.RessurstypeNavn.ToList();
-    var antallTilgjengelig = Model.Ressurser.Count(x => x.Status == Statuser.Ressurs.Tilgjengelig);
+    var antallTilgjengelig = Model.Ressurser.Count(x => x.Status == ResourceStatus.Available);
     var iGår = now.AddDays(-1);
-    var opptatt = Model.Ressurser.Count(x => Statuser.Ressurs.Opptatt.Contains(x.Status));
-    var oppfølging = Model.Ressurser.Count(x => !ResourceOperationalStatus.From(x, now).IsEligible && !Statuser.Ressurs.Opptatt.Contains(x.Status));
+    var opptatt = Model.Ressurser.Count(x => StatusGroups.BusyResources.Contains(x.Status));
+    var oppfølging = Model.Ressurser.Count(x => !ResourceOperationalStatus.From(x, now).IsEligible && !StatusGroups.BusyResources.Contains(x.Status));
     // Endring siden i går: nye tilgjengelige ressurser, og ressurser som er godkjent det siste døgnet (ferdig fulgt opp).
-    var nyeTilgjengelige = Model.Ressurser.Count(x => x.Status == Statuser.Ressurs.Tilgjengelig && x.Registrert >= iGår);
-    var ferdigFulgtOpp = Model.Ressurser.Count(x => x.Verifiseringer.Any(v => v.Resultat == Statuser.Resultat.Godkjent && v.Tidspunkt >= iGår));
+    var nyeTilgjengelige = Model.Ressurser.Count(x => x.Status == ResourceStatus.Available && x.Registrert >= iGår);
+    var ferdigFulgtOpp = Model.Ressurser.Count(x => x.Verifiseringer.Any(v => v.Resultat == VerificationResult.Approved && v.Tidspunkt >= iGår));
     string Endring(int n) => n > 0 ? $"↑ +{n} siden i går" : n < 0 ? $"↓ {n} siden i går" : "↔ Uendret";
-    var opptattIGår = Model.Ressurser.Count(x => Statuser.Ressurs.Opptatt.Contains(x.Status) && x.Registrert >= iGår);
+    var opptattIGår = Model.Ressurser.Count(x => StatusGroups.BusyResources.Contains(x.Status) && x.Registrert >= iGår);
 }
 <section class="data-container resource-overview">
     <div class="res-hero">
@@ -85,7 +85,7 @@
             {
                 <article class="resource-row">
                     <div>
-                        <h3>@(entry.Action == "RessursRegistrert" ? "Ressurs lagt til" : "Ressurs slettet")</h3>
+                        <h3>@(entry.Action == AuditAction.ResourceRegistered ? "Ressurs lagt til" : "Ressurs slettet")</h3>
                         <p>@entry.Description</p>
                         @if (entry.ResourceId.HasValue)
                         {

@@ -90,7 +90,7 @@
         var status = ResourceOperationalStatus.From(r, now);
         var typeNavn = r.Ressurstype?.Navn ?? "Ukjent";
         var godkjentTil = WorkflowEligibility.GodkjentTil(r);
-        var tone = r.Status == Statuser.Ressurs.Tilgjengelig ? "good" : Statuser.Ressurs.Opptatt.Contains(r.Status) ? "info" : "warn";
+        var tone = r.Status == ResourceStatus.Available ? "good" : StatusGroups.BusyResources.Contains(r.Status) ? "info" : "warn";
         var sted = NorwegianPlaces.Display(r.Stedsnavn, r.Breddegrad, r.Lengdegrad);
         var ikon = Url.Content(RessursIkon.Sti(typeNavn, status));
         var kanRedigere = ResourcePermissions.CanManage(User, r.EierID);
@@ -155,14 +155,14 @@
                         <ol class="rc-timeline">
                             @foreach (var h in aktivitet)
                             {
-                                <li><strong>@ShellService.Menneskelig(h.Action)</strong><time datetime="@h.OccurredAtUtc.ToString("O")">@h.OccurredAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</time>@if (!string.IsNullOrWhiteSpace(h.Description)) { <span>@h.Description</span> }</li>
+                                <li><strong>@h.Action.Label()</strong><time datetime="@h.OccurredAtUtc.ToString("O")">@h.OccurredAtUtc.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</time>@if (!string.IsNullOrWhiteSpace(h.Description)) { <span>@h.Description</span> }</li>
                             }
                         </ol>
                     }
                     <div class="rc-actions">
                         <a asp-action="Map" asp-route-focus="@r.RessursID" asp-fragment="ressurs-@r.RessursID" class="rc-btn is-primary">Se i kart</a>
                         <a href="https://www.google.com/maps/dir/?api=1&destination=@Inv(r.Breddegrad),@Inv(r.Lengdegrad)" target="_blank" rel="noopener" class="rc-btn">Veibeskrivelse</a>
-                        @if (User.IsInRole(AppRoles.DispatchTeam) && r.Status == Statuser.Ressurs.VenterPåVerifisering)
+                        @if (User.IsInRole(AppRoles.DispatchTeam) && r.Status == ResourceStatus.PendingVerification)
                         {
                             <a asp-controller="Home" asp-action="Dashboard" asp-fragment="verifisering-@r.RessursID" class="rc-btn">Koordiner</a>
                         }

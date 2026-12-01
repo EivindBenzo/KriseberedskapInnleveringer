@@ -1,0 +1,47 @@
+@model OverviewModel
+@using HeimevernetInnlevering1.Services.Overview
+@{
+    var leadership = Model.Leadership ?? new LeadershipOverview();
+    var incident = leadership.MainIncident;
+}
+<div class="ov-row ov-row-2">
+    <article class="ov-card">
+        <h3>Hovedhendelse nå</h3>
+        @if (incident is not null)
+        {
+            <div class="ov-hoved">
+                @{ var key = incident.Title.ToLower(); var image = key.Contains("brann") || key.Contains("fire") ? "hendelse-brann.jpg" : (key.Contains("flom") || key.Contains("flood") || key.Contains("oversv") || key.Contains("vann") ? "hendelse-flom.jpg" : "hendelser-mountains.svg"); }<div class="ov-hoved-img" aria-hidden="true" style="background-image:url('@Url.Content("~/images/" + image)')"></div>
+                <div>
+                    <div class="ov-chips"><span class="ov-pill c-green">Pågår</span><span class="ov-pill @incident.BadgeClass">@incident.Badge</span></div>
+                    <h4>@incident.Title</h4>
+                    <p>@incident.Detail</p>
+                    <p class="ov-meta">@leadership.MainIncidentNeedCount behov knyttet til hendelsen</p>
+                    <a class="ov-btn is-primary" href="@incident.Url">@incident.ActionLabel →</a>
+                </div>
+            </div>
+        }
+        else { <p class="ph-empty">Ingen pågående hendelse.</p> }
+    </article>
+    <partial name="_OverviewFollowedIncidents" model="Model.Incidents" />
+    <article class="ov-card">
+        <h3>Beslutninger som krever ledervalg</h3>
+        @if (leadership.UncoveredNeeds.Count == 0) { <p class="ph-empty">Ingen beslutninger venter.</p> }
+        @foreach (var row in leadership.UncoveredNeeds)
+        {
+            <div class="ov-item"><span class="ov-ic">@OverviewHtml.Svg(OverviewHtml.IconFor(row.IconKey))</span><div class="ov-item-t"><strong>@row.Title</strong><small>@row.Subtitle</small></div><span class="ov-pill @row.BadgeClass">@row.Badge</span><a class="ov-btn" href="@row.Url">@row.ActionLabel</a></div>
+        }
+    </article>
+</div>
+<div class="ov-row ov-row-2">
+    <article class="ov-card">
+        <h3>Ressursbilde</h3>
+        <div class="ov-tiles ov-tiles-3">
+            <div class="ov-tile"><span class="ov-ic">@OverviewHtml.Svg("truck")</span><strong>@leadership.AvailableResources</strong><small>Tilgjengelige ressurser</small></div>
+            <div class="ov-tile"><span class="ov-ic">@OverviewHtml.Svg("layers")</span><strong>@leadership.ActiveAssignments</strong><small>Aktive tildelinger</small></div>
+            <div class="ov-tile"><span class="ov-ic">@OverviewHtml.Svg("doc")</span><strong>@leadership.PendingRequests</strong><small>Forespørsler venter på svar</small></div>
+        </div>
+        <div class="ov-util"><span>Ressursutnyttelse</span><b>@leadership.UtilizationPercent %</b></div>
+        <div class="ov-bar"><i style="width:@(leadership.UtilizationPercent)%"></i></div>
+    </article>
+    <partial name="_OverviewActivity" model="Model.RecentActivity" view-data='new ViewDataDictionary(ViewData) { ["Heading"] = "Operativ logg", ["HeadingNote"] = "(siste aktivitet)", ["EmptyText"] = "Ingen aktivitet ennå." }' />
+</div>
