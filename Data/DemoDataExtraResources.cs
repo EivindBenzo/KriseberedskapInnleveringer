@@ -72,7 +72,7 @@ public static class DemoDataExtraResources
         }
         db.Ressurser.AddRange(resources);
         await db.SaveChangesAsync();
-        foreach (var res in resources.Where(r =>         r.Status == ResourceStatus.Available))
+        foreach (var res in resources.Where(r => r.Status == ResourceStatus.Available))
             db.Verifiseringer.Add(new Verifisering
             {
                 RessursID = res.RessursID, VerifisertAvID = dispatchId, Tidspunkt = res.Registrert.AddHours(1),
@@ -112,7 +112,7 @@ public static class DemoDataExtraResources
         await db.SaveChangesAsync();
 
         // (behov, ressurs, fremdrift; null = forespørsel venter på svar)
-        var links = new (int Need, int Res,         AssignmentProgress? Steg, decimal Antall)[]
+        var links = new (int Need, int Res, AssignmentProgress? Steg, decimal Antall)[]
         {
                     (0, 10, AssignmentProgress.EnRoute, 1), (1, 16, AssignmentProgress.Arrived, 4), (2, 1, AssignmentProgress.Confirmed, 1),
                     (4, 6, null, 1), (8, 14, AssignmentProgress.EnRoute, 6), (9, 22, AssignmentProgress.Confirmed, 3),

@@ -236,7 +236,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
                 TilgjengeligFra = values.TilgjengeligFra!.Value, TilgjengeligTil = values.TilgjengeligTil,
                 Kontaktperson = values.Kontaktperson.Trim(), Kontakttelefon = values.Kontakttelefon.Trim(),
                 Breddegrad = Koordinat(values.Breddegrad!.Value), Lengdegrad = Koordinat(values.Lengdegrad!.Value),
-                Stedsnavn = values.Stedsnavn,                 Status = ResourceStatus.PendingVerification, Registrert = DateTime.UtcNow
+                Stedsnavn = values.Stedsnavn, Status = ResourceStatus.PendingVerification, Registrert = DateTime.UtcNow
             };
             db.Ressurser.Add(ressurs);
             await db.SaveChangesAsync();
@@ -357,7 +357,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
         await Mutate(async () =>
         {
             var aktør = Require(actor, AppRoles.Kriseledelse);
-            if (string.IsNullOrWhiteSpace(values.Navn) ||             values.Navn.Trim().Length < MinHendelsenavnLengde || values.Navn.Trim().Length > MaxHendelsenavnLengde ||
+            if (string.IsNullOrWhiteSpace(values.Navn) || values.Navn.Trim().Length < MinHendelsenavnLengde || values.Navn.Trim().Length > MaxHendelsenavnLengde ||
                             string.IsNullOrWhiteSpace(values.Område) || values.Område.Trim().Length > MaxOmrådeLengde ||
                             values.Beskrivelse?.Length > MaxHendelsebeskrivelseLengde || values.Starttidspunkt is null)
                 throw new WorkflowException("Oppgi navn, område og starttidspunkt for hendelsen.");
@@ -419,7 +419,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
         {
             var aktør = Require(actor, AppRoles.OffentligAktor);
             await BindAccountContactAsync(values, aktør);
-            if (string.IsNullOrWhiteSpace(values.Beskrivelse) ||             values.Beskrivelse.Trim().Length < MinBehovbeskrivelseLengde || values.Beskrivelse.Trim().Length > MaxBehovbeskrivelseLengde ||
+            if (string.IsNullOrWhiteSpace(values.Beskrivelse) || values.Beskrivelse.Trim().Length < MinBehovbeskrivelseLengde || values.Beskrivelse.Trim().Length > MaxBehovbeskrivelseLengde ||
                             !Enum.IsDefined(values.Prioritet) || values.Antall < 1 || values.Antall > MaxBehovAntall ||
                             string.IsNullOrWhiteSpace(values.Kontaktperson) || values.Kontaktperson.Length > MaxKontaktpersonLengde ||
                             string.IsNullOrWhiteSpace(values.Kontakttelefon) || values.Kontakttelefon.Length > MaxTelefonLengde ||

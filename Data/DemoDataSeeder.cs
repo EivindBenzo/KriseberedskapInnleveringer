@@ -17,7 +17,7 @@ public static class DemoDataSeeder
         if (flom is not null && flom.Breddegrad is null)
         {
             flom.Område = "Innlandet"; flom.Breddegrad = 60.7945m; flom.Lengdegrad = 11.0680m;
-            flom.Prioritet =             IncidentPriority.High;
+            flom.Prioritet = IncidentPriority.High;
         }
         if (!await db.Hendelser.AnyAsync(h => h.Navn == "Kraftig nedbør – Hamarområdet"))
             db.Hendelser.Add(new Hendelse
@@ -33,7 +33,7 @@ public static class DemoDataSeeder
                 OpprettetAvID = leader, Navn = "Skogbrann i Lærdal", Område = "Lærdal",
                 Beskrivelse = "Omfattende skogbrann i tørt terreng. Brannvesen og mannskap trengs, og evakuering vurderes.",
                 Starttidspunkt = now.AddHours(-6),
-                Status =                 IncidentStatus.Active, Prioritet = IncidentPriority.High,
+                Status = IncidentStatus.Active, Prioritet = IncidentPriority.High,
                 Breddegrad = 61.0987m, Lengdegrad = 7.4777m
             });
         if (!await db.Hendelser.AnyAsync(h => h.Navn == "Flom i Glomma (avsluttet)"))
@@ -99,7 +99,7 @@ public static class DemoDataSeeder
         {
             OpprettetAvID = leader, Navn = "Flom i Glomma", Område = "Innlandet",
             Beskrivelse = "Høy vannstand langs Glomma etter kraftig regn.", Starttidspunkt = now.AddHours(-30),
-            Status =             IncidentStatus.Active, Prioritet = IncidentPriority.High,
+            Status = IncidentStatus.Active, Prioritet = IncidentPriority.High,
             Breddegrad = 60.7945m, Lengdegrad = 11.0680m
         };
         db.Hendelser.Add(flom);
@@ -112,7 +112,7 @@ public static class DemoDataSeeder
                 Resultat = VerificationResult.Approved
             });
 
-        Behov Need(string type, string description, string place, decimal lat,         decimal lng, NeedPriority priority,
+        Behov Need(string type, string description, string place, decimal lat, decimal lng, NeedPriority priority,
                     NeedStatus status, int antall, int hoursAgo, bool knyttTilFlom) => new()
         {
             BehovstypeID = Behovstype(type), RegistrertAvID = publicActor, Beskrivelse = description,

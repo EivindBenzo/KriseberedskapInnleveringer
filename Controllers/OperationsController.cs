@@ -13,7 +13,7 @@ namespace HeimevernetInnlevering1.Controllers;
 /// </summary>
 [Authorize(Roles = AppRoles.Any)]
 [AutoValidateAntiforgeryToken]
-public class OperationsController(AppDbContext db, WorkflowService workflow) : Controller
+public class OperationsController(WorkflowService workflow) : Controller
 {
     // Den gamle forespørselssiden er fjernet; alt arbeid skjer i Oversikt.
     [HttpGet]

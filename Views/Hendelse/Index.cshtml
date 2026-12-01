@@ -103,7 +103,7 @@
             <h2>Andre hendelser (<span id="hxCount">@andre.Count</span>)</h2>
             <div class="hx-filters" role="group" aria-label="Filter">
                 <button type="button" class="is-active" data-f="alle">Alle</button>
-                <button type="button" data-f="aktiv">                Pågår (@andre.Count(h => h.Status == IncidentStatus.Active))</button>
+                <button type="button" data-f="aktiv"> Pågår (@andre.Count(h => h.Status == IncidentStatus.Active))</button>
                                 <button type="button" data-f="planlagt">Planlagt (@andre.Count(h => h.Status == IncidentStatus.Planned))</button>
                                 <button type="button" data-f="avsluttet">Avsluttet (@andre.Count(h => h.Status == IncidentStatus.Ended))</button>
             </div>

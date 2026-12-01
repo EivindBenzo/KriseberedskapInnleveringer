@@ -351,7 +351,7 @@ else
                 <div class="dc-title"><strong>@resource.Navn</strong><span>📍 @resource.Ressurstype?.Navn · @resource.Stedsnavn</span></div>
                 <div class="dc-btns"><a asp-action="Edit" asp-route-id="@resource.RessursID" class="dc-primary dc-link-btn">Åpne ressurs</a></div>
             </div>
-            <div class="dc-chips"><span class="status-badge             @(resource.Status == ResourceStatus.Rejected ? "status-critical" : "status-warning")">@resource.Status.Label()</span></div>
+            <div class="dc-chips"><span class="status-badge @(resource.Status == ResourceStatus.Rejected ? "status-critical" : "status-warning")">@resource.Status.Label()</span></div>
                         <p class="dc-desc">@(resource.Status == ResourceStatus.PendingVerification
                 ? "Dispatch må verifisere ressursen før den kan forespørres."
                 : "Kontroller opplysningene og rediger ressursen før den sendes inn på nytt.")</p>
@@ -426,7 +426,7 @@ else
                     }
                 </div>
             </div>
-            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)">            @need.Prioritet.Label()</span><span class="status-badge">@need.Status.Label()</span></div>
+            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)"> @need.Prioritet.Label()</span><span class="status-badge">@need.Status.Label()</span></div>
             <p class="dc-desc">@need.Beskrivelse</p>
             <div class="need-facts"><span>Antall: <strong>@need.Antall stk</strong></span>@if (need.Frist is DateTime frist) { <span>📅 Frist: <strong>@Stamp(frist)</strong></span> }@if (need.Hendelse is Hendelse h) { <em class="need-incident">@h.Navn</em> }</div>
             <div class="need-contact"><span>👤 @need.Kontaktperson</span><span>📞 @need.Kontakttelefon</span></div>
@@ -646,7 +646,7 @@ else
                 <i class="dc-ico" aria-hidden="true">@TypeIkon(need.Behovstype?.Navn)</i>
                 <div class="dc-title"><strong>@need.Behovstype?.Navn</strong><span>📍 @need.Stedsnavn</span></div>
             </div>
-            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)">            @need.Prioritet.Label()</span><span class="status-badge">@need.Status.Label()</span></div>
+            <div class="dc-chips"><span class="status-badge @PriorityChip(need.Prioritet)"> @need.Prioritet.Label()</span><span class="status-badge">@need.Status.Label()</span></div>
             <p class="dc-desc">@need.Beskrivelse</p>
             <div class="need-facts"><span>Mangler: <strong>@need.Mangler av @need.Antall stk</strong></span>@if (need.Frist is DateTime frist) { <span>📅 Frist: <strong>@Stamp(frist)</strong></span> }@if (need.Hendelse is Hendelse h) { <em class="need-incident">@h.Navn</em> }</div>
             <div class="need-contact"><span>👤 @need.Kontaktperson</span><span>📞 @need.Kontakttelefon</span></div>
@@ -768,7 +768,7 @@ else
         </section>
 
         @foreach (var (panelKey, panelTitle, panelEmpty, panelNeeds) in new (string, string, string, List<Behov>)[] {
-            ("requests", "Under behandling", "Ingen av behovene dine er under behandling akkurat nå.",             Model.Needs.Where(n => n.Status is NeedStatus.New or NeedStatus.UnderReview).ToList()),
+            ("requests", "Under behandling", "Ingen av behovene dine er under behandling akkurat nå.", Model.Needs.Where(n => n.Status is NeedStatus.New or NeedStatus.UnderReview).ToList()),
                         ("urgent", "Akutte behov", "Du har ingen akutte behov som venter.", Model.Needs.Where(n => n.Prioritet == NeedPriority.Urgent && n.Status != NeedStatus.Resolved).ToList()) })
         {
             <section class="dashboard-panel dc-panel" data-dashboard-panel="@panelKey" hidden>

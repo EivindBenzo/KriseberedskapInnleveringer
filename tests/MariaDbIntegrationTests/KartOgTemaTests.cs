@@ -1,4 +1,4 @@
-﻿using HeimevernetInnlevering1.Controllers;
+using HeimevernetInnlevering1.Controllers;
 using HeimevernetInnlevering1.Models;
 using HeimevernetInnlevering1.Services;
 using Microsoft.AspNetCore.Hosting;
@@ -123,7 +123,7 @@ public class KartOgTemaTests
     private sealed class FalskGeocoder : IPlaceGeocoder
     {
         public int Søk { get; private set; }
-        public Task<string>         ReverseAsync(Coordinate point, CancellationToken cancellationToken = default) =>
+        public Task<string> ReverseAsync(Coordinate point, CancellationToken cancellationToken = default) =>
                     Task.FromResult(PlaceGeocoder.CoordinateLabel(point));
         public Task<IReadOnlyList<PlaceResult>> SearchAsync(string query, CancellationToken cancellationToken = default)
         {

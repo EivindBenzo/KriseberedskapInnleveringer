@@ -146,7 +146,7 @@ public class DashboardService(AppDbContext db)
             IncomingRequests = incoming,
             VerificationQueue = queue,
             Needs = orderedNeeds,
-            OpenNeeds = orderedNeeds.Where(b =>             b.Prioritet != NeedPriority.Urgent && b.Mangler > 0).ToList(),
+            OpenNeeds = orderedNeeds.Where(b => b.Prioritet != NeedPriority.Urgent && b.Mangler > 0).ToList(),
                         UrgentNeeds = orderedNeeds.Where(b => b.Prioritet == NeedPriority.Urgent && b.Mangler > 0).ToList(),
             MatchingResources = matching,
             Requests = requests,

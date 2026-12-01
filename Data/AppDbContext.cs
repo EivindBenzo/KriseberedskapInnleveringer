@@ -142,7 +142,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("Hendelse", t =>
             {
-                t.HasCheckConstraint("CK_Hendelse_Status",                 IListe<IncidentStatus>("Status"));
+                t.HasCheckConstraint("CK_Hendelse_Status", IListe<IncidentStatus>("Status"));
                 t.HasCheckConstraint("CK_Hendelse_Prioritet", IListe<IncidentPriority>("Prioritet"));
                 t.HasCheckConstraint("CK_Hendelse_Koordinater",
                     "(`Breddegrad` IS NULL OR `Breddegrad` BETWEEN -90 AND 90) AND (`Lengdegrad` IS NULL OR `Lengdegrad` BETWEEN -180 AND 180)");
@@ -165,7 +165,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("Behov", t =>
             {
-                t.HasCheckConstraint("CK_Behov_Status",                 IListe<NeedStatus>("Status"));
+                t.HasCheckConstraint("CK_Behov_Status", IListe<NeedStatus>("Status"));
                 t.HasCheckConstraint("CK_Behov_Prioritet", IListe<NeedPriority>("Prioritet"));
                 t.HasCheckConstraint("CK_Behov_Antall", "`Antall` > 0");
                 t.HasCheckConstraint("CK_Behov_Koordinater", "`Breddegrad` BETWEEN -90 AND 90 AND `Lengdegrad` BETWEEN -180 AND 180");

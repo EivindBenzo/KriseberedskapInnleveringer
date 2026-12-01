@@ -49,7 +49,7 @@ public static class DemoDataAssignments
                     BehovstypeID = typer[teller % typer.Count], RegistrertAvID = aktor.Id,
                     Beskrivelse = ferdigK ? $"Levert til {h.Område}: {ressurs.Navn}." : $"Pågående leveranse til {h.Område}.",
                     Stedsnavn = h.Område, Breddegrad = h.Breddegrad ?? 0m, Lengdegrad = h.Lengdegrad ?? 0m,
-                    Prioritet =                     NeedPriority.Planned, Antall = 1,
+                    Prioritet = NeedPriority.Planned, Antall = 1,
                                         Status = ferdigK ? NeedStatus.Resolved : NeedStatus.Assigned,
                     Frist = now.AddHours(12), Kontaktperson = $"{aktor.Fornavn} {aktor.Etternavn}",
                     Kontakttelefon = aktor.PhoneNumber ?? "40000000", Registrert = now.AddHours(-30 - k), HendelseID = h.HendelseID

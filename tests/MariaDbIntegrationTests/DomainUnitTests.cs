@@ -59,6 +59,41 @@ public class DomainUnitTests
     }
 
     [Fact]
+    public void Coordinate_Json_UsesLatLngNamesThatKartJsExpects()
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(new Coordinate(58.1467, 7.9956));
+        Assert.Equal("{\"lat\":58.1467,\"lng\":7.9956}", json);
+
+        var back = System.Text.Json.JsonSerializer.Deserialize<Coordinate>(json);
+        Assert.Equal(new Coordinate(58.1467, 7.9956), back);
+    }
+
+    [Fact]
+    public void Coordinate_ToString_RoundTripsThroughTryParse()
+    {
+        var original = new Coordinate(58.1467, 7.9956);
+
+        Assert.True(Coordinate.TryParse(original.ToString(), out var parsed));
+        Assert.InRange(parsed.DistanceKmTo(original), 0, 0.001);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("abc, def")]
+    public void Coordinate_TryParse_RejectsEmptyAndNonNumericText(string? text)
+    {
+        Assert.False(Coordinate.TryParse(text, out _));
+    }
+
+    [Fact]
+    public void NorwegianTime_KeepsUtcUnchanged()
+    {
+        var utc = new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Utc);
+        Assert.Equal(utc, HeimevernetInnlevering1.Services.NorwegianTime.ToUtc(utc));
+    }
+
+    [Fact]
     public void Eligibility_RespectsAvailabilityPeriod()
     {
         var now = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);
