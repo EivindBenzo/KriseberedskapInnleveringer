@@ -43,6 +43,22 @@ public class DomainUnitTests
     }
 
     [Fact]
+    public void EnumFromDb_UnknownAuditActionFallsBackToOther_ButOtherEnumsStillReject()
+    {
+        Assert.Equal(AuditAction.Other, EnumMetadata<AuditAction>.FromDb("EnGammelHandling"));
+        Assert.Throws<InvalidOperationException>(() => EnumMetadata<ResourceStatus>.FromDb("finnes ikke"));
+    }
+
+    [Fact]
+    public void NorwegianTime_ConvertsUnspecifiedTimeFromOsloToUtc()
+    {
+        var summer = HeimevernetInnlevering1.Services.NorwegianTime.ToUtc(new DateTime(2026, 7, 1, 12, 0, 0, DateTimeKind.Unspecified));
+        var winter = HeimevernetInnlevering1.Services.NorwegianTime.ToUtc(new DateTime(2026, 12, 1, 12, 0, 0, DateTimeKind.Unspecified));
+        Assert.Equal(10, summer.Hour);
+        Assert.Equal(11, winter.Hour);
+    }
+
+    [Fact]
     public void Eligibility_RespectsAvailabilityPeriod()
     {
         var now = new DateTime(2026, 6, 15, 12, 0, 0, DateTimeKind.Utc);

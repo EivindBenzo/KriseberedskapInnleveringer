@@ -37,10 +37,13 @@ public static class EnumMetadata<TEnum> where TEnum : struct, Enum
     public static string ToDb(TEnum value) => ByValue[value].Db;
     public static string Label(TEnum value) => ByValue[value].Label;
 
+    /// <summary>Unknown database text becomes the enum's <c>Other</c> member when it has one, otherwise it is an error.</summary>
     public static TEnum FromDb(string value) =>
         ByDb.TryGetValue(value, out var result)
             ? result
-            : throw new InvalidOperationException($"«{value}» er ikke en gyldig {typeof(TEnum).Name}.");
+            : Enum.TryParse<TEnum>("Other", out var fallback)
+                ? fallback
+                : throw new InvalidOperationException($"«{value}» er ikke en gyldig {typeof(TEnum).Name}.");
 
     private static string Capitalize(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 }
@@ -148,5 +151,7 @@ public enum AuditAction
     [DbValue("DemodataOpprettet", "Demodata opprettet")] DemoDataCreated,
     [DbValue("DemodataUtvidelse1", "Demodata opprettet")] DemoDataExtension1,
     [DbValue("DemodataUtvidelse22", "Demodata opprettet")] DemoDataExtension22,
-    [DbValue("DemodataUtvidelse28", "Demodata opprettet")] DemoDataExtension28
+    [DbValue("DemodataUtvidelse28", "Demodata opprettet")] DemoDataExtension28,
+    /// <summary>Used when an older database row holds an action text this version does not know, so reading it does not fail.</summary>
+    [DbValue("Annet", "Annen handling")] Other
 }

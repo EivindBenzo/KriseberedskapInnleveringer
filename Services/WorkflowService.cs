@@ -365,7 +365,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
             {
                 OpprettetAvID = aktør, Navn = values.Navn.Trim(), Område = values.Område.Trim(),
                 Beskrivelse = string.IsNullOrWhiteSpace(values.Beskrivelse) ? null : values.Beskrivelse.Trim(),
-                Starttidspunkt = values.Starttidspunkt.Value.ToUniversalTime(),
+                Starttidspunkt = NorwegianTime.ToUtc(values.Starttidspunkt.Value),
                 Status = values.Status == IncidentStatus.Planned ? IncidentStatus.Planned : IncidentStatus.Active,
                 Prioritet = Enum.IsDefined(values.Prioritet) ? values.Prioritet : IncidentPriority.Medium,
                 Breddegrad = (decimal?)values.Breddegrad, Lengdegrad = (decimal?)values.Lengdegrad
@@ -436,7 +436,7 @@ public class WorkflowService(AppDbContext db, IOptions<WorkflowOptions> options)
             {
                 BehovstypeID = values.BehovstypeID, RegistrertAvID = aktør, HendelseID = values.HendelseID,
                 Beskrivelse = values.Beskrivelse.Trim(), Prioritet = values.Prioritet, Antall = values.Antall,
-                Frist = values.Frist?.ToUniversalTime(), Kontaktperson = values.Kontaktperson.Trim(),
+                Frist = values.Frist is { } frist ? NorwegianTime.ToUtc(frist) : null, Kontaktperson = values.Kontaktperson.Trim(),
                 Kontakttelefon = values.Kontakttelefon.Trim(), Breddegrad = Koordinat(values.Breddegrad!.Value),
                 Lengdegrad = Koordinat(values.Lengdegrad!.Value), Stedsnavn = values.Stedsnavn,
                 Status = NeedStatus.New, Registrert = DateTime.UtcNow
