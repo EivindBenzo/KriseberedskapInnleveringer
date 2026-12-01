@@ -161,7 +161,7 @@ public class BehovSkjemaViewModel : IValidatableObject
                 yield return new ValidationResult($"Skriv inn behovstypen ({MinNewTypeLength}–{MaxNewTypeLength} tegn).",
                     [nameof(NyBehovstype)]);
         }
-        if (Frist is DateTime deadline && deadline < DateTime.Now.AddMinutes(-DeadlineToleranceMinutes))
+        if (Frist is DateTime deadline && Services.NorwegianTime.ToUtc(deadline) < DateTime.UtcNow.AddMinutes(-DeadlineToleranceMinutes))
             yield return new ValidationResult("Fristen kan ikke være tilbake i tid.", [nameof(Frist)]);
     }
 }

@@ -179,6 +179,9 @@ Flyten fra rapporten:
 - **Informasjonskapsler** er `HttpOnly` og `SameSite=Lax`. Data Protection-nøklene lagres i volumet `identity-keys`.
 - **Hemmeligheter:** Passord ligger i `.env`, som ikke er i Git. Databasen er ikke tilgjengelig utenfor Docker-nettverket, og appen bruker en egen databasebruker, ikke root.
 - **Stedsnavn** settes av serveren, slik at det nettleseren sender ikke stoles på. Stedsnavn og tekst HTML-escapes i visning.
+- **Samtidighet:** `CreateRequestAsync` låser behovsraden (`SELECT ... FOR UPDATE`) slik at to dispatchere ikke kan reservere mer enn det som mangler. Sjekk-constrainten `CK_Ressurs_Reservert` sørger for at `ReservertAntall <= Antall`.
+- **Tidssone:** Frister og starttidspunkt som brukeren skriver inn tolkes som norsk tid (Europe/Oslo) og lagres som UTC.
+- **Tofaktor:** Appen aktiverer ikke tofaktor; innlogging med en konto som krever det avvises med en melding.
 - **Kjent svakhet:** NuGet varsler om en moderat sårbarhet i `MySqlConnector 2.4.0` (GHSA-473q-m89c-ghf8), som følger med Pomelo 9.0.0. Den bør oppdateres når Pomelo gir ut en ny versjon.
 
 ## Testing – scenarier og resultater
@@ -268,6 +271,21 @@ Planlagt protokoll med medstudenter. Bruk demokontoene og ikke forklar fremgangs
 
 Noter for hver oppgave om den ble fullført, tidsbruk, hvor deltakeren nølte og hvilke feil som ble gjort. *Resultatene fylles inn av gruppen når testen er gjennomført.*
 
+### Resultater fra siste kjøring
+
+*Fylles inn av gruppen etter kjøring (dato, maskin, antall bestått/feilet):*
+
+| Kommando | Dato | Resultat |
+| --- | --- | --- |
+| `docker compose -p heimevernet-test --profile integration run --build --rm mariadb-integration-tests` | | |
+| `node --test tests/Frontend/*.test.cjs` | | |
+| `dotnet ef migrations has-pending-model-changes` | | |
+
+## Bidragsytere
+
+| GitHub-brukernavn | Fullt navn | Bidrag |
+| --- | --- | --- |
+| | | |
 ## Arkitektur etter kodekvalitetsrefaktoreringen
 
 - **Enums** (`Models/Enums.cs`) erstatter tekststatuser. Databasen lagrer fortsatt de samme tekstverdiene via `DbValueConverter`, så ingen migrering trengs.
