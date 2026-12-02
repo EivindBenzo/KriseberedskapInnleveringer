@@ -261,7 +261,7 @@ Enhetstestingen bidrar til å sikre at sentrale funksjoner fungerer som forvente
 
 ### Brukervennlighetstest
 
-Planlagt protokoll med medstudenter. Bruk demokontoene og ikke forklar fremgangsmåten på forhånd:
+Protokoll for brukervennlighetstesten (resultater er ikke registrert ennå, og vi oppgir ikke tall vi ikke har målt). Bruk demokontoene og ikke forklar fremgangsmåten på forhånd:
 
 1. Som offentlig aktør: meld et behov og plasser det i kartet.
 2. Som ressursleverandør: registrer en ressurs og finn den igjen i listen.
@@ -283,9 +283,17 @@ Noter for hver oppgave om den ble fullført, tidsbruk, hvor deltakeren nølte og
 
 ## Bidragsytere
 
-| GitHub-brukernavn | Fullt navn | Bidrag |
-| --- | --- | --- |
-| | | |
+| GitHub-brukernavn (og git-navn) | Fullt navn |
+| --- | --- |
+| `EivindBenzo` (Eivind Benzo, Eivind Bentsen) | Eivind Bentsen |
+| `helenegudbrandsen` (Helene Fallås Gudbrandsen) | Helene Fallås Gudbrandsen |
+| `kanishka-kai` (Kanishka Naseri) | Kanishka Naseri |
+| `lykke230` | Lykke Michelle Ree Johansen |
+| `MStavrum` (marius) | Marius Osnes Stavrum |
+| `oliverjos-code` (Oliver) | Oliver Jøssang |
+
+Hvem som har gjort hva kan ses i commit-historikken og i pull requests på GitHub.
+
 ## Arkitektur etter kodekvalitetsrefaktoreringen
 
 - **Enums** (`Models/Enums.cs`) erstatter tekststatuser. Databasen lagrer fortsatt de samme tekstverdiene via `DbValueConverter`, så ingen migrering trengs.
