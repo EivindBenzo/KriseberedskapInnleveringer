@@ -201,7 +201,7 @@ docker compose -p heimevernet-test --profile integration run --build --rm mariad
 docker compose -p heimevernet-test down -v
 ```
 
-Siste fullstendige testkjøring før kodekvalitetsrefaktoreringen (24. november 2026): 74 integrasjonstester og 19 frontend-tester bestått. Etter refaktoreringen (repositories, enums, `Coordinate`, delvisvisning for kartpanelet, oversikt per rolle) er testprosjektet kompilert og oppdatert, men **kjøringen må gjentas** (`dotnet test` mot MariaDB og `node --test tests/Frontend/*.test.cjs`) og resultatet skrives inn her. Vi oppgir ikke nye tall før de er målt.
+Siste fullstendige testkjøring før kodekvalitetsrefaktoreringen (24. november 2026): 74 integrasjonstester og 19 frontend-tester bestått. Etter refaktoreringen (repositories, enums, `Coordinate`, delvisvisning for kartpanelet, oversikt per rolle) ble integrasjonstestene kjørt på nytt 2. desember 2026: **92 av 92 bestått, 0 feilet** (se tabellen under). Frontend-testene og migrasjonssjekken er ikke kjørt på nytt, og vi oppgir ikke tall vi ikke har målt.
 
 | Testfil | Hva testes |
 | --- | --- |
@@ -261,7 +261,7 @@ Enhetstestingen bidrar til å sikre at sentrale funksjoner fungerer som forvente
 
 ### Brukervennlighetstest
 
-Planlagt protokoll med medstudenter. Bruk demokontoene og ikke forklar fremgangsmåten på forhånd:
+Protokoll for brukervennlighetstesten (resultater er ikke registrert ennå, og vi oppgir ikke tall vi ikke har målt). Bruk demokontoene og ikke forklar fremgangsmåten på forhånd:
 
 1. Som offentlig aktør: meld et behov og plasser det i kartet.
 2. Som ressursleverandør: registrer en ressurs og finn den igjen i listen.
@@ -273,19 +273,27 @@ Noter for hver oppgave om den ble fullført, tidsbruk, hvor deltakeren nølte og
 
 ### Resultater fra siste kjøring
 
-*Fylles inn av gruppen etter kjøring (dato, maskin, antall bestått/feilet):*
+*Dato, maskin og antall bestått/feilet:*
 
 | Kommando | Dato | Resultat |
 | --- | --- | --- |
-| `docker compose -p heimevernet-test --profile integration run --build --rm mariadb-integration-tests` | | |
+| `docker compose -p heimevernet-test --profile integration run --build --rm mariadb-integration-tests` | 2. des. 2026, Windows + Docker Desktop, .NET 10 SDK-image | 92 bestått, 0 feilet, 0 hoppet over (61 s) |
 | `node --test tests/Frontend/*.test.cjs` | | |
 | `dotnet ef migrations has-pending-model-changes` | | |
 
 ## Bidragsytere
 
-| GitHub-brukernavn | Fullt navn | Bidrag |
-| --- | --- | --- |
-| | | |
+| GitHub-brukernavn (og git-navn) | Fullt navn |
+| --- | --- |
+| `EivindBenzo` (Eivind Benzo, Eivind Bentsen) | Eivind Bentsen |
+| `helenegudbrandsen` (Helene Fallås Gudbrandsen) | Helene Fallås Gudbrandsen |
+| `kanishka-kai` (Kanishka Naseri) | Kanishka Naseri |
+| `lykke230` | Lykke Michelle Ree Johansen |
+| `MStavrum` (marius) | Marius Osnes Stavrum |
+| `oliverjos-code` (Oliver) | Oliver Jøssang |
+
+Hvem som har gjort hva kan ses i commit-historikken og i pull requests på GitHub.
+
 ## Arkitektur etter kodekvalitetsrefaktoreringen
 
 - **Enums** (`Models/Enums.cs`) erstatter tekststatuser. Databasen lagrer fortsatt de samme tekstverdiene via `DbValueConverter`, så ingen migrering trengs.
