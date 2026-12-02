@@ -1,6 +1,6 @@
 # Beredskapsportalen – ressurs- og behovsportal for Totalforsvaret
 
-Vi i gruppen holder på å lage applikasjonen slik at den har offentlig aktører som melder behov, ressursleverandør som registrerer ressurser, slik at dispatch team kan koble dem sammen. Kriseledelsen funker som administrator og kan tildele roller til brukere, registrere hendelser, i tillegg til å ha større oversikt over de ulike delene av applikasjonen. Dette er en prototype fortsatt.
+Vi i gruppen holder på å lage applikasjonen slik at den har offentlige aktører som melder behov, ressursleverandør som registrerer ressurser, slik at dispatch team kan koble dem sammen. Kriseledelsen funker som administrator og kan tildele roller til brukere, registrere hendelser, i tillegg til å ha større oversikt over de ulike delene av applikasjonen. Dette er en prototype fortsatt.
 
 ## Innhold
 
@@ -47,7 +47,7 @@ docker compose down -v                  # stopp og SLETT databasen
 
 ### Demokontoer
 
-`SEED_DEMO_ACCOUNTS=true` (standard i `docker-compose.yml`) lager én konto per rolle og litt demodata: en hendelse, tre behov, fire ressurser, to forespørsler og én aktiv tildeling. Passordet er `Dragoncool22!` med mindre `DEMO_ACCOUNT_PASSWORD` er satt.
+`SEED_DEMO_ACCOUNTS=true` (standard i `docker-compose.yml`) lager én konto per rolle, noen ekstra leverandør- og aktørkontoer og demodata å teste med: 14 hendelser, rundt 120 behov, 30 ressurser og om lag 100 forespørsler og tildelinger. Passordet er `Dragoncool22!` med mindre `DEMO_ACCOUNT_PASSWORD` er satt.
 
 | E-post | Rolle |
 | --- | --- |
@@ -91,13 +91,14 @@ Nettleser ──► Controllers ──► WorkflowService / DashboardService ─
 
 | Mappe | Innhold |
 | --- | --- |
-| `Models/Entities` | De 12 tabellene fra ER-diagrammet som C#-klasser, og `Statuser.cs` med gyldige statusverdier |
+| `Models/Entities` | De 14 tabellene som C#-klasser |
+| `Models/Enums.cs` | Gyldige statusverdier som enums. `DbValueConverter` lagrer dem som de samme tekstene i databasen. |
 | `Data/AppDbContext.cs` | Oversetter klassene til tabeller: navn, kolonner, lengder, nøkler, fremmednøkler og kardinaliteter |
 | `Data/SeedData.cs` | Behovstyper, ressurstyper og koblingen mellom dem (legges inn av migrasjonen) |
-| `Migrations` | EF Core-migrasjonen `ErModell` som lager databasen |
+| `Migrations` | EF Core-migrasjonene. `ErModell` lager tabellene fra ER-diagrammet, de senere legger til nye kolonner og tabeller, `DatabaseIntegritet` legger inn CHECK-constraints og fremmednøklene på loggen, og `ReservedWithinStock` hindrer at mer reserveres enn det som finnes. |
 | `Services/WorkflowService.cs` | All forretningslogikk: registrering, verifisering, forespørsel, tildeling og fremdrift. Sjekker rolle og eierskap og logger hver handling. |
 | `Services/DashboardService.cs` | Henter det hver rolle skal se på «Oversikt» |
-| `Controllers` | `Home` (forside, kart, ressurser), `Behov` (meld behov), `Hendelse`, `Operations` (forespørsler/tildelinger), `Account`, `Admin` |
+| `Controllers` | `Home` (forside, kart, ressurser), `Behov` (meld behov), `Hendelse`, `Operations` (forespørsler/tildelinger), `Messages` (meldinger), `Search` (søk), `Tema` (lys/mørk modus), `Account`, `Admin` |
 | `Views` | Razor-sider. Kart med Leaflet ligger i `Views/Home/Map.cshtml` og `Views/Behov/Registrer.cshtml`. |
 | `wwwroot/lib/leaflet` | Kartbiblioteket Leaflet 1.9.4, lagret lokalt (ingen ekstern CDN) |
 | `tests` | Integrasjonstester mot MariaDB (`MariaDbIntegrationTests`) og frontend-tester (`Frontend`) |
@@ -108,7 +109,7 @@ Nettleser ──► Controllers ──► WorkflowService / DashboardService ─
 
 ## Databasen (ER-modellen)
 
-Tabellene lages fra ER-diagrammet i rapporten (mappeinnlevering 1):
+Tabellene bygger på ER-diagrammet fra Mappeinnlevering 1, utvidet til 14 tabeller (se avvikene under):
 
 | Tabell | Primærnøkkel | Fremmednøkler |
 | --- | --- | --- |
@@ -124,10 +125,12 @@ Tabellene lages fra ER-diagrammet i rapporten (mappeinnlevering 1):
 | Verifisering | VerifiseringID | RessursID, VerifisertAv → Bruker |
 | Forespørsel | ForespørselID | BehovID, RessursID, SendtAv → Bruker |
 | Tildeling | TildelingID | ForespørselID (unik: én tildeling per forespørsel) |
+| Hendelseslogg | LoggID | UtførtAv → Bruker, HendelseID, BehovID og ForespørselID (kan være tomme). RessursID har bevisst ingen fremmednøkkel. |
+| Melding | MeldingID | SendtAv → Bruker, Mottaker → Bruker |
 
-Kardinalitetene fra rapporten håndheves av fremmednøklene, for eksempel Forespørsel 1 – 0..1 Tildeling med en unik indeks. Brukere med data kan ikke slettes ved et uhell (`ON DELETE RESTRICT`).
+Kardinalitetene fra rapporten håndheves av fremmednøklene, for eksempel Forespørsel 1 – 0..1 Tildeling med en unik indeks. Brukere med data kan ikke slettes ved et uhell (`ON DELETE RESTRICT`). Koblingstabellene og Verifisering bruker `CASCADE`, og koblingene fra Behov og Hendelseslogg bruker `SET NULL`.
 
-Statusfeltene er `VARCHAR` med verdiene fra rapporten, og koden sjekker at bare disse brukes (`Models/Entities/Statuser.cs`):
+Statusfeltene er `VARCHAR` med verdiene fra rapporten. Både koden (`Models/Enums.cs`) og CHECK-constraints i databasen sørger for at bare disse brukes:
 
 | Felt | Verdier |
 | --- | --- |
@@ -136,13 +139,16 @@ Statusfeltene er `VARCHAR` med verdiene fra rapporten, og koden sjekker at bare 
 | Forespørsel.Svar | venter, godtatt, avslått (+ avbrutt) |
 | Tildeling.Fremdrift | bekreftet, på vei, fremme, fullført |
 | Verifisering.Resultat | godkjent, avvist |
-| Hendelse.Status | aktiv, avsluttet |
+| Hendelse.Status / Prioritet | planlagt, aktiv, avsluttet / lav, medium, høy |
 
 **Avvik fra ER-diagrammet, og hvorfor:**
 
-- **ASP.NET Core Identity** bruker Bruker, Rolle og BrukerRolle til innlogging og legger til noen tekniske kolonner (`UserName`, `SecurityStamp`, `LockoutEnd` osv.) som trengs for sikker innlogging og utestenging. TofaktorNøkkel lagres av Identity i hjelpetabellen `BrukerToken`. Identity har også hjelpetabellene `BrukerClaim`, `BrukerInnlogging` og `RolleClaim`.
+- **ASP.NET Core Identity** bruker Bruker, Rolle og BrukerRolle til innlogging og legger til noen tekniske kolonner (`UserName`, `SecurityStamp`, `LockoutEnd` osv.) som trengs for sikker innlogging og utestenging. TofaktorNøkkel er ikke med i Bruker: tofaktorinnlogging er ikke laget ennå, og når den blir det, lagrer Identity nøkkelen i hjelpetabellen `BrukerToken`. Identity har også hjelpetabellene `BrukerClaim`, `BrukerInnlogging` og `RolleClaim`.
 - **Stedsnavn** på Ressurs og Behov er lagt til, slik at sider og kart kan vise «Hamar» i stedet for bare koordinater.
 - **Hendelseslogg** er en ekstra tabell som logger hvem som gjorde hva, når og hvorfor. Den brukes til historikken på hver ressurs og forespørsel.
+- **Melding** er en ekstra tabell for meldinger mellom brukere. En gruppemelding lagres som én rad per mottaker.
+- **Nye kolonner:** Ressurs har fått Antall, Enhet, ErForbruksvare og ReservertAntall, Forespørsel har fått Antall, Tildeling har fått felt for leveransen (levert antall, forventet ankomst, mottakskontakt, bekreftet overlevering og avvik), og Hendelse har fått prioritet og posisjon.
+- **Fire roller:** Verifiseringsansvarlig er fjernet, og dispatch verifiserer ressursene. Det krevde bare at én rad i Rolle ble fjernet.
 - **Forespørsel.Svar = «avbrutt»** brukes når dispatch trekker en forespørsel tilbake før tildeling.
 - **Samtidighetskontroll:** Ressurs.Status, Behov.Status, Forespørsel.Svar og Tildeling.Fremdrift brukes som samtidighetsfelt i EF Core. Prøver to dispatchere å forespørre eller tildele samme ressurs samtidig, lykkes bare den ene, uten ekstra kolonner.
 - **Ressurs.Status lagres** (bevisst unntak fra 3NF, som beskrevet i rapporten), slik at kart og lister kan filtrere raskt.
@@ -201,11 +207,11 @@ docker compose -p heimevernet-test --profile integration run --build --rm mariad
 docker compose -p heimevernet-test down -v
 ```
 
-Siste fullstendige testkjøring før kodekvalitetsrefaktoreringen (24. november 2026): 74 integrasjonstester og 19 frontend-tester bestått. Etter refaktoreringen (repositories, enums, `Coordinate`, delvisvisning for kartpanelet, oversikt per rolle) ble integrasjonstestene kjørt på nytt 2. desember 2026: **92 av 92 bestått, 0 feilet** (se tabellen under). Frontend-testene og migrasjonssjekken er ikke kjørt på nytt, og vi oppgir ikke tall vi ikke har målt.
+Siste fullstendige testkjøring før kodekvalitetsrefaktoreringen (24. november 2026): 74 integrasjonstester og 19 frontend-tester bestått. Etter refaktoreringen (repositories, enums, `Coordinate`, delvisvisning for kartpanelet, oversikt per rolle) ble integrasjonstestene kjørt på nytt 2. desember 2026: **92 av 92 bestått, 0 feilet** på Windows. Etter at flere enhetstester kom til, ga siste kjøring **103 av 103** integrasjonstester og **19 av 19** frontend-tester bestått (se tabellen under).
 
 | Testfil | Hva testes |
 | --- | --- |
-| `ErModellTests` | Alle 12 tabellene har kolonnene fra ER-diagrammet. Oppslagsdata finnes, og hver behovstype har minst én ressurstype. Unik ForespørselID i Tildeling. Bruker kan ikke slettes når den eier data. Norske tegn og koordinater lagres uendret. CHECK-constraints stopper ugyldige statuser, negative antall, feil periode og ugyldige koordinater. Behovstyper er unike. En ressurs lagt inn med SQL har ingenting reservert. Loggen krever en eksisterende bruker og beholder radene når et behov slettes. |
+| `ErModellTests` | Tabellene har kolonnene fra ER-diagrammet. Oppslagsdata finnes, og hver behovstype har minst én ressurstype. Unik ForespørselID i Tildeling. Bruker kan ikke slettes når den eier data. Norske tegn og koordinater lagres uendret. CHECK-constraints stopper ugyldige statuser, negative antall, feil periode og ugyldige koordinater. Behovstyper er unike. En ressurs lagt inn med SQL har ingenting reservert. Loggen krever en eksisterende bruker og beholder radene når et behov slettes. |
 | `WorkflowTests` | Hele flyten fra registrering til returnert. Dispatch kan ikke godkjenne egen ressurs, og avvisning krever begrunnelse. En uverifisert eller allerede forespurt ressurs kan ikke forespørres. Bare eier kan svare. Tildeling krever godtatt forespørsel. Fremdrift går ett steg om gangen. To samtidige forespørsler gir bare én vinner. Endret plassering krever ny verifisering. Ressurser med historikk kan ikke slettes. Feil rolle avvises. Hendelser kobles til behov. |
 | `SeedingOgRegistreringTests` | Demodata gir én konto per rolle og kan kjøres flere ganger. Registrering lagrer navn og telefon. Man kan ikke gi seg selv Kriseledelse, Dispatch eller Verifisering. Bootstrap av admin krever riktig passord. |
 | `ResourceAuthorizationTests` | Bare eieren med rollen Ressursleverandør kan endre en ressurs |
@@ -278,8 +284,10 @@ Noter for hver oppgave om den ble fullført, tidsbruk, hvor deltakeren nølte og
 | Kommando | Dato | Resultat |
 | --- | --- | --- |
 | `docker compose -p heimevernet-test --profile integration run --build --rm mariadb-integration-tests` | 2. des. 2026, Windows + Docker Desktop, .NET 10 SDK-image | 92 bestått, 0 feilet, 0 hoppet over (61 s) |
-| `node --test tests/Frontend/*.test.cjs` | | |
-| `dotnet ef migrations has-pending-model-changes` | | |
+| `dotnet test` mot MariaDB 10.11 (main etter PR #35, med Kanishkas nye enhetstester) | 2. des. 2026, Linux | 103 bestått, 0 feilet |
+| `node --test tests/Frontend/*.test.cjs` | 2. des. 2026, Linux | 19 bestått, 0 feilet |
+| `dotnet ef migrations has-pending-model-changes` | 2. des. 2026, Linux | Ingen endringer mangler migrasjon |
+| Oppstart på tom database med demodata | 2. des. 2026, Linux | Starter uten feil |
 
 ## Bidragsytere
 
@@ -296,6 +304,7 @@ Hvem som har gjort hva kan ses i commit-historikken og i pull requests på GitHu
 
 ## Arkitektur etter kodekvalitetsrefaktoreringen
 
+- **Navn i koden:** Tabeller og felt har norske navn, og statusverdiene lagres som norsk tekst i databasen, slik at koden samsvarer med ER-modellen, databasen og rapporten. Klasser og metoder vi har laget utover datamodellen (enums, repositories, tjenester), har engelske navn. Skillet er bevisst, så det ikke blir tilfeldig blanding.
 - **Enums** (`Models/Enums.cs`) erstatter tekststatuser. Databasen lagrer fortsatt de samme tekstverdiene via `DbValueConverter`, så ingen migrering trengs.
 - **`Coordinate`** (`Models/Coordinate.cs`) er én felles struct for breddegrad/lengdegrad, med haversine-avstand.
 - **Repositories** (`Repositories/*`) samler databasespørringer for oversikt, hendelser, ressurser, behov og brukere. Transaksjonene ligger fortsatt i `WorkflowService`.
@@ -320,7 +329,7 @@ KI ble brukt som støtteverktøy. Gruppen leser, tester og forklarer koden før 
 | Verktøy | Brukt til |
 | --- | --- |
 | GitHub Copilot | Første prototype og videreutvikling på `oliver-branch`: kartarbeidsflate, ikoner, tema, stedssøk, Identity og roller, arbeidsflyt, demodata, Docker/MariaDB og tester |
-| Claude (Anthropic) | Ombygging av databasen til ER-diagrammet fra rapporten (12 tabeller, norske navn og statuser), ny migrasjon, tilpasning av tjenester, kontrollere og sider, skjemaet «Meld behov» med kart, hendelser, strammere rolleregistrering, lokal Leaflet, nye integrasjonstester og denne README-en |
+| Claude (Anthropic) | Ombygging av databasen til ER-diagrammet fra rapporten (norske navn og statuser, senere utvidet til 14 tabeller), ny migrasjon, tilpasning av tjenester, kontrollere og sider, skjemaet «Meld behov» med kart, hendelser, strammere rolleregistrering, lokal Leaflet, nye integrasjonstester og denne README-en |
 
 Eksempler på prompts:
 
